@@ -17,7 +17,8 @@ Run Android apps on your Windows desktop, with Google Play, GPU acceleration, an
 - Pause the runtime when idle, resume in seconds
 
 ## How it works (planned)
-- Virtualized Android runtime in the background, with hardware acceleration
+- Clean rebuild, no Microsoft WSA closed-source host
+- Virtualized Android runtime in the background, with hardware acceleration (Hyper-V / WHPX + QEMU)
 - Host service and window compositor forward Android app windows to individual Windows windows, like WSM does for macOS
 - Guest agent handles keyboard mapping, clipboard, file sharing, and root access
 
