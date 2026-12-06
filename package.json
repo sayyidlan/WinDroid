@@ -7,13 +7,13 @@
   "author": "WinDroid (based on ApkStart by RoutineMiku)",
   "license": "MIT",
   "private": true,
-  "homepage": "https://github.com/dee211-debug/WinDroid#readme",
+  "homepage": "https://github.com/sayyidlan/WinDroid#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dee211-debug/WinDroid.git"
+    "url": "git+https://github.com/sayyidlan/WinDroid.git"
   },
   "bugs": {
-    "url": "https://github.com/dee211-debug/WinDroid/issues"
+    "url": "https://github.com/sayyidlan/WinDroid/issues"
   },
   "keywords": [
     "android",

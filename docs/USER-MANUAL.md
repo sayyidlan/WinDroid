@@ -69,7 +69,7 @@ WinDroid.exe --launch <包名>
 
 两个源内容一致，国内建议用 Gitee：
 
-- GitHub：`github.com/dee211-debug/windroid/releases`
+- GitHub：`github.com/sayyidlan/windroid/releases`
 - Gitee：`gitee.com/daily-miku/windroid/releases`（国内直连快得多）
 
 | 形态 | 文件名 | 什么时候选 |
@@ -579,7 +579,7 @@ WinDroid.exe --launch <包名>          直接启动应用（桌面快捷方式�
 2. **app.log 最后 20 行**：`%APPDATA%\windroid\logs\app.log`；
 3. **你的版本与形态**：如"商店版 0.6.5"或"完整便携版 0.6.5"。
 
-- GitHub：<https://github.com/dee211-debug/windroid>（Issues / Releases）
+- GitHub：<https://github.com/sayyidlan/windroid>（Issues / Releases）
 - Gitee：<https://gitee.com/daily-miku/windroid>
 
 ---

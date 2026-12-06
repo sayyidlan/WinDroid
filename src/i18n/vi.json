@@ -57,7 +57,7 @@
  "中 · 900 × 1600": "Vừa · 900 × 1600",
  "中午好": "Chào buổi trưa",
  "中文输入法（推荐）": "Bộ gõ tiếng Trung (khuyên dùng)",
- "从 GitHub（dee211-debug/WinDroid）获取最新版本；轻量版会下载便携包并自动替换程序文件， 运行时、已装应用与快照都不受影响。": "Lấy phiên bản mới nhất từ GitHub (dee211-debug/WinDroid); bản nhẹ sẽ tải gói portable và tự thay thế tệp chương trình. Runtime, ứng dụng đã cài và snapshot không bị ảnh hưởng.",
+ "从 GitHub（sayyidlan/WinDroid）获取最新版本；轻量版会下载便携包并自动替换程序文件， 运行时、已装应用与快照都不受影响。": "Lấy phiên bản mới nhất từ GitHub (sayyidlan/WinDroid); bản nhẹ sẽ tải gói portable và tự thay thế tệp chương trình. Runtime, ứng dụng đã cài và snapshot không bị ảnh hưởng.",
  "以上映射只在应用窗口前台生效；切回桌面或关闭窗口后，鼠标行为完全恢复 Windows 原生。": "Các ánh xạ trên chỉ có hiệu lực khi cửa sổ ứng dụng ở tiền cảnh; quay về màn hình nền hoặc đóng cửa sổ thì chuột trở lại hoàn toàn như Windows gốc.",
  "优化失败，运行时可能未启动": "Tối ưu thất bại, có thể runtime chưa khởi động",
  "你好": "Xin chào",

@@ -44,14 +44,14 @@ function msixVersion(v) {
 }
 
 // Partner Center → Product management → Product identity 里确认过的两个值。
-// 直接写成默认值：以前默认是占位 `CN=dee211-debug`，任何人随手跑一次
+// 直接写成默认值：以前默认是占位 `CN=sayyidlan`，任何人随手跑一次
 // `node build/msix.js` 就会把已经正确的包覆盖成一个商店必然拒收的包。
-const PLACEHOLDER_PUBLISHER = 'CN=dee211-debug';
-const CONFIRMED_IDENTITY = 'dee211-debug.WinDroid';
+const PLACEHOLDER_PUBLISHER = 'CN=sayyidlan';
+const CONFIRMED_IDENTITY = 'sayyidlan.WinDroid';
 const CONFIRMED_PUBLISHER = 'CN=58CA1DED-8AB3-4D0D-AF50-62C9B781AA4D';
 const IDENTITY = arg('identity') || process.env.WINDROID_MSIX_IDENTITY || process.env.APKSTART_MSIX_IDENTITY || CONFIRMED_IDENTITY;
 const PUBLISHER = arg('publisher') || process.env.WINDROID_MSIX_PUBLISHER || process.env.APKSTART_MSIX_PUBLISHER || CONFIRMED_PUBLISHER;
-const PUBLISHER_DISPLAY = arg('publisherDisplay') || process.env.WINDROID_MSIX_PUBLISHER_DISPLAY || process.env.APKSTART_MSIX_PUBLISHER_DISPLAY || 'dee211-debug';
+const PUBLISHER_DISPLAY = arg('publisherDisplay') || process.env.WINDROID_MSIX_PUBLISHER_DISPLAY || process.env.APKSTART_MSIX_PUBLISHER_DISPLAY || 'sayyidlan';
 const DISPLAY = arg('display') || process.env.WINDROID_MSIX_DISPLAY || process.env.APKSTART_MSIX_DISPLAY || 'WinDroid';
 const APP_ID = arg('appId') || 'WinDroid';
 const DO_SIGN = !!arg('sign', false);

@@ -394,7 +394,7 @@ class Installer {
       description: t('installer.shortcutDescription', [app.label]),
       cwd: this.ctx.cwd,
       // 每个应用一个 AUMID：任务栏上按应用分组，不会全挤到 WinDroid 里
-      appUserModelId: `dee211-debug.WinDroid.${app.package}`.slice(0, 128),
+      appUserModelId: `sayyidlan.WinDroid.${app.package}`.slice(0, 128),
     });
 
     let first = null;

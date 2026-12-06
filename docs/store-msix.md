@@ -100,9 +100,9 @@ Partner Center → **Product management → Product identity** 里给出的
 当前默认值（占位用，真上架要换）：
 
 ```
-Identity Name      = dee211-debug.WinDroid
-Identity Publisher = CN=dee211-debug
-PublisherDisplayName = dee211-debug
+Identity Name      = sayyidlan.WinDroid
+Identity Publisher = CN=sayyidlan
+PublisherDisplayName = sayyidlan
 ```
 
 三种改法，任选：
@@ -111,8 +111,8 @@ PublisherDisplayName = dee211-debug
 # 1) 改 electron-builder.yml 的 appx.identityName / appx.publisher
 # 2) 改 build/msix.js 顶部的 IDENTITY / PUBLISHER 默认值
 # 3) 用环境变量或命令行参数覆盖（推荐，不动源码）
-node build/msix.js --identity "12345dee211-debug.WinDroid" --publisher "CN=1a2b3c4d-1111-2222-3333-444455556666"
-$env:WINDROID_MSIX_IDENTITY="12345dee211-debug.WinDroid"
+node build/msix.js --identity "12345sayyidlan.WinDroid" --publisher "CN=1a2b3c4d-1111-2222-3333-444455556666"
+$env:WINDROID_MSIX_IDENTITY="12345sayyidlan.WinDroid"
 $env:WINDROID_MSIX_PUBLISHER="CN=1a2b3c4d-1111-2222-3333-444455556666"
 ```
 

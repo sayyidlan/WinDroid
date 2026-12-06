@@ -105,8 +105,8 @@ test('src/ui + src/i18n + src/locales 里 0 个 ApkStart', () => {
 test('用户可见的旧更新源已改成 WinDroid（m0707）', () => {
   for (const loc of ['en', 'pt-BR', 'ru', 'zh-CN']) {
     const s = read(`src/locales/${loc}.json`);
-    assert.ok(!s.includes('dee211-debug/windroid'), `${loc} 仍有 dee211-debug/windroid`);
-    assert.ok(s.includes('dee211-debug/WinDroid'), `${loc} 缺 dee211-debug/WinDroid`);
+    assert.ok(!s.includes('sayyidlan/windroid'), `${loc} 仍有 sayyidlan/windroid`);
+    assert.ok(s.includes('sayyidlan/WinDroid'), `${loc} 缺 sayyidlan/WinDroid`);
   }
 });
 

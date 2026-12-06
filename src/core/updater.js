@@ -1,6 +1,6 @@
 'use strict';
 /**
- * 在线更新：从 GitHub Releases（dee211-debug/windroid）取最新版本，下载并原地替换。
+ * 在线更新：从 GitHub Releases（sayyidlan/windroid）取最新版本，下载并原地替换。
  *
  * 三个形态都要照顾到：
  *   - 安装版（NSIS）：下载 `WinDroid-x.y.z-Setup.exe`，静默安装（/S）；
@@ -24,7 +24,7 @@ const { Sources } = require('./sources');
 const inc = require('./incremental');
 const { t } = require('./i18n');
 
-const OWNER = 'dee211-debug';
+const OWNER = 'sayyidlan';
 const REPO = 'WinDroid';
 
 /** PowerShell 单引号字符串：内部的 ' 要写成 '' */

@@ -159,7 +159,7 @@
   "磁盘总占用（运行时 + 安卓数据 + 缓存）": "Total disk usage (runtime + Android data + cache)",
   "此操作不可撤销，建议先导出诊断报告。": "This cannot be undone. Export a diagnostic report first.",
   "此操作不可撤销。是否继续？": "This cannot be undone. Continue?",
-  "从 GitHub（dee211-debug/WinDroid）获取最新版本；轻量版会下载便携包并自动替换程序文件， 运行时、已装应用与快照都不受影响。": "Get the latest version from GitHub (dee211-debug/WinDroid). The lightweight edition downloads a portable package and replaces the program files automatically; the runtime, installed apps and snapshots are unaffected.",
+  "从 GitHub（sayyidlan/WinDroid）获取最新版本；轻量版会下载便携包并自动替换程序文件， 运行时、已装应用与快照都不受影响。": "Get the latest version from GitHub (sayyidlan/WinDroid). The lightweight edition downloads a portable package and replaces the program files automatically; the runtime, installed apps and snapshots are unaffected.",
   "存储": "Storage",
   "打不开驱动目录": "Cannot open the drivers folder",
   "打开": "On",

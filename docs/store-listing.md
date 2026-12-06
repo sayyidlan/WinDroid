@@ -12,11 +12,11 @@
 | Product name | `WinDroid` |
 | Category | Developer tools → Utilities & tools（备选：Productivity） |
 | Price | Free |
-| Package | `dist/store/WinDroid_0.6.11.0_x64.msix`（x64，约 1.5 GB） |
+| Package | `dist/store/WinDroid_0.6.13.0_x64.msix`（x64，约 1.5 GB） |
 | 支持语言 | 简体中文 / English (United States) |
-| 官网 | https://github.com/dee211-debug/windroid |
+| 官网 | https://github.com/sayyidlan/windroid |
 | 支持邮箱 | <!-- 填你的邮箱 --> |
-| 隐私政策 | https://github.com/dee211-debug/windroid/blob/main/docs/privacy.md（或自建页面） |
+| 隐私政策 | https://github.com/sayyidlan/windroid/blob/main/docs/privacy.md（或自建页面） |
 
 ### 本版新增（Partner Center → **What's new in this version**，直接粘贴）
 
@@ -406,14 +406,14 @@ Notes:
 1. 打开 <https://partner.microsoft.com/dashboard>，进入 **Apps and games → New product → MSIX or PWA app**。
 2. 预留名称 `WinDroid`，进入 **Product management → Product identity**，
    复制 `Package/Identity/Name` 与 `Package/Identity/Publisher`。
-3. 身份值**已经是确认值**（`dee211-debug.WinDroid` / `CN=58CA1DED-…`），
+3. 身份值**已经是确认值**（`sayyidlan.WinDroid` / `CN=58CA1DED-…`），
    直接 `node build/msix.js` 打出来的就是对的；`build/msix.js` 有守卫，
    Publisher 里没有 `58CA1DED` 会直接退出（退出码 3），不会再产出废包。
    仅当 Partner Center 显示的值与此不同才需要覆盖：
    ```powershell
    node build/msix.js --identity "<Identity/Name>" --publisher "<Identity/Publisher>"
    ```
-4. **Packages** → 上传 `dist/store/WinDroid_0.6.11.0_x64.msix`，等待校验通过。
+4. **Packages** → 上传 `dist/store/WinDroid_0.6.13.0_x64.msix`，等待校验通过。
 5. **Store listing** → 填第 2–5 节的内容、上传截图、选分类。
 6. **Pricing and availability** → Free，市场选中国 + 全球。
 7. **Submission options** → 粘贴第 6 节的 certification notes。

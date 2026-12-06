@@ -20,8 +20,8 @@ const { URL } = require('url');
 const { cmpVer } = require('./version');
 const { t } = require('./i18n');
 
-const OWNER_GH = 'dee211-debug';
-const OWNER_GITEE = 'dee211-debug';
+const OWNER_GH = 'sayyidlan';
+const OWNER_GITEE = 'sayyidlan';
 const REPO = 'WinDroid';
 
 const SOURCES = {

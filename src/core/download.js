@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const { URL } = require('url');
 const { t } = require('./i18n');
 
-const UA = 'WinDroid/0.6.13 (Windows; +https://github.com/dee211-debug/WinDroid)';
+const UA = 'WinDroid/0.6.13 (Windows; +https://github.com/sayyidlan/WinDroid)';
 
 /**
  * 校验服务器返回的 Content-Range 是否与本次请求一致。
