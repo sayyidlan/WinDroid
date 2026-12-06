@@ -34,12 +34,6 @@ The light portable build has no runtime inside. To turn it into a full build tha
 2. Uninstall ApkStart first — the two conflict
 3. Run the Setup.exe and follow the wizard. The Full installer works right after install with no extra download.
 
-### 4. Split a build over 2 GB for GitHub Releases
-GitHub allows max **2 GB per file** in a Release (and 100 MB per file in git). A full build is ~2.5–2.9 GB, so split it first:
-1. Drag the big file onto `WinDroid-Split-For-GitHub.bat` — it cuts it into 1.5 GB parts (`*.part-00`, `*.part-01`, ...)
-2. Upload all the parts to the Release
-3. Users join them back with the `copy /b` command in step 1
-
 ## Why
 - WSA is discontinued, no Play Store, no root, no updates
 - Existing Android emulators are heavy, slow, full of ads, or locked down
