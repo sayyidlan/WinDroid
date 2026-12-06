@@ -15,26 +15,30 @@ Run Android apps on your Windows desktop, with Google Play, GPU acceleration, an
 
 ## Tutorial
 
-### Add the runtime to the portable build (make it a full build)
+### 1. Join the split parts back into the full build
+The full build is over 2 GB, so it is uploaded to GitHub Releases as split parts (`*.part-00`, `*.part-01`, ...). Download all the parts into one folder, then join them:
+```cmd
+copy /b WinDroid-0.6.18-Full-Setup.exe.part-00+WinDroid-0.6.18-Full-Setup.exe.part-01 WinDroid-0.6.18-Full-Setup.exe
+```
+Run the joined `WinDroid-0.6.18-Full-Setup.exe` to install — the runtime is already inside, no download needed.
+
+### 2. Add the runtime to the portable build (make it a full build)
 The light portable build has no runtime inside. To turn it into a full build that works offline:
-1. Download both the **Full** build and the **Portable** build from the [Releases](https://github.com/sayyidlan/WinDroid/releases) page
+1. Download both the **Full** build and the **Portable** build from the [Releases](https://github.com/sayyidlan/WinDroid/releases) page (join the Full parts first if it came split, see step 1)
 2. Unzip both folders next to each other
 3. Copy the `resources\runtime` folder from the Full folder into the Portable folder's `resources\` folder
 4. The Portable folder is now a full build — delete the Full folder if you want, and run `WinDroid.exe` from the Portable folder. No download happens on first launch.
 
-### Install from the Setup.exe (Inno Setup)
+### 3. Install from the Setup.exe (Inno Setup)
 1. Download `WinDroid-0.6.18-Portable-Setup.exe` (light, needs the runtime) or `WinDroid-0.6.18-Full-Setup.exe` (includes the runtime)
 2. Uninstall ApkStart first — the two conflict
 3. Run the Setup.exe and follow the wizard. The Full installer works right after install with no extra download.
 
-### Upload a build over 2 GB to GitHub Releases
+### 4. Split a build over 2 GB for GitHub Releases
 GitHub allows max **2 GB per file** in a Release (and 100 MB per file in git). A full build is ~2.5–2.9 GB, so split it first:
 1. Drag the big file onto `WinDroid-Split-For-GitHub.bat` — it cuts it into 1.5 GB parts (`*.part-00`, `*.part-01`, ...)
 2. Upload all the parts to the Release
-3. Users join them back with:
-   ```cmd
-   copy /b WinDroid-0.6.18-Full-Setup.exe.part-00+WinDroid-0.6.18-Full-Setup.exe.part-01 WinDroid-0.6.18-Full-Setup.exe
-   ```
+3. Users join them back with the `copy /b` command in step 1
 
 ## Why
 - WSA is discontinued, no Play Store, no root, no updates
