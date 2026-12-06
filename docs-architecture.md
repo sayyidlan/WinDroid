@@ -23,6 +23,7 @@ Decision: clean rebuild, no Microsoft WSA closed-source host.
 3. ARM translation + Play certification: libhoudini / libndk are extracted closed binaries, Play device ID registration can change - keep both as independently upgradable plugins, not baked into the system image
 
 ## Reference implementations (read only, do not copy closed binaries)
+- **ApkStart (RoutineMiku/apkstart, MIT)** - the closest working reference, study this first: Electron shell around Google's official QEMU-based Android Emulator, Android 14 (API 34) Google Play x86_64 system image, ADB. Double-click APK in Explorer installs it, extracts the real icon to .ico, creates Desktop + Start menu shortcuts, each app opens as its own resizable window. No Hyper-V / WSL kernel needed, QEMU user-mode NAT, no virtual adapters, background pre-warm + Quickboot snapshots (~3s to window). v0.6.4 adds mic input and GPU acceleration on AMD/Intel. Limitations to fix in WinDroid: runtime is unrooted (file sync by copying, not mounting), no Magisk/KernelSU root, no system-level integration. WinDroid = ApkStart-style shell + root + deeper Windows integration.
 - MagiskOnWSALocal (LSPosed): patches official WSA with Magisk + Play Store - same idea, but depends on discontinued WSA
 - WSABuilds / WSA-Next: reuse Microsoft WSA host + replace system image - closest working single-window reference
 - Waydroid: LXC container + binder + Wayland, GPL-3.0
