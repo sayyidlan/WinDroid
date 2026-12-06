@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="WinDroid logo">
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="#050505"/>
+  <polyline points="72,168 168,420 256,232 344,420 440,168" fill="none" stroke="#ffffff" stroke-width="58" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <circle cx="408" cy="146" r="30" fill="#3ddc84"/>
+</svg>

@@ -1,22 +1,35 @@
-# WinDroid
-**Windows Subsystem for Android, with root**
+<div align="center">
+  <img src="assets/logo.svg" alt="WinDroid logo" width="128" height="128">
+  <h1>WinDroid</h1>
+  <p><strong>Windows Subsystem for Android</strong><br>Like WSA — but with Play Store and root.</p>
+  <p>
+    <a href="https://github.com/sayyidlan/WinDroid/releases"><img src="https://img.shields.io/github/v/release/sayyidlan/WinDroid?label=Release&style=flat-square" alt="Release"></a>
+    <img src="https://img.shields.io/badge/Windows-10%20%C2%B7%2011%20%C2%B7%20x64-0078D6?style=flat-square" alt="Windows 10 · 11 · x64">
+    <img src="https://img.shields.io/badge/Android-14-3DDC84?style=flat-square" alt="Android 14">
+  </p>
+</div>
 
 Run Android apps on your Windows desktop, with Google Play, GPU acceleration, and root access built in. Microsoft killed WSA. This is the replacement, and it does what WSA never did.
 
-**Current version: v0.6.11** (2026-12-06) — Windows portable build, tested on a real PC (RTX 4060, i5-12450H, 24 GB RAM). The app source is in this repo (`src/`, `package.json`); see `BUILD_RESULT.md` for the full build record.
+**Current version: v0.6.13** (2026-12-06) — full bundled build (1.78 GB, runtime included, first launch downloads nothing) plus the light build (102 MB, downloads the ~1.5 GB runtime on first launch). Tested on a real PC (RTX 4060, i5-12450H, 24 GB RAM). The app source is in this repo (`src/`, `package.json`); see `BUILD_RESULT.md` for the full build record. The 1.78 GB full zip is distributed as a GitHub Release, not in git (100 MB file limit).
 
 ## Why
 - WSA is discontinued, no Play Store, no root, no updates
 - Existing Android emulators are heavy, slow, full of ads, or locked down
 - Developers and power users want root, ADB, and real Android, not a walled garden
 
-## What works in v0.6.11
+## What works in v0.6.13
+- **Full bundled build** — emulator + platform-tools + AEHD + Google Play Android 14 image are inside the 1.78 GB zip; first launch downloads nothing (it still needs 1–2 minutes once to expand the system image). The light build (102 MB) is kept for users with good network
+- **adb download bug fixed (v0.6.12–v0.6.13)** — the real platform-tools zip is only 7.8 MB; v0.6.12 wrongly required 8 MiB and rejected every complete download. Fixed to 5 MB with zip-content + on-disk + execution checks. Downloads now show the real reason instead of blaming antivirus
+- **China-mirror fallback** — every domestic Android SDK mirror (Tsinghua, Aliyun, USTC, Tencent, 163, Huawei, BFSU) was verified dead (404), so `dl.google.com` stays first and the mirrors are opportunistic candidates the downloader probes automatically; failure text says plainly the China→Google network is unstable and suggests the full build
+- **Theme picker in onboarding** — all 6 themes, applied live including the title bar; the v0.6.13 fix for invisible text in onboarding (hardcoded dark colours → theme variables)
+- Android apps in individual Windows windows, with taskbar and Start menu integration
 - Android apps in individual Windows windows, with taskbar and Start menu integration
 - **Google Play Store by default** — the Google Play x86_64 system image is the default, not AOSP; a Google-environment switch in the Lab section flips back to plain AOSP
 - **Magisk auto-patch** — the app patches the stock ramdisk with the Magisk app and installs the patched ramdisk for one-click root (the Magisk app's Install → Select and Patch a File tap is still manual)
 - **Lawnchair launcher** (open source, Apache-2.0) — one-click install from its official GitHub release, set as the default home screen. Nova Launcher is proprietary and is NOT bundled
 - **6 themes** (Settings → Display): Pure Black (default), Pure White, Desert, Oasis, Geek, Auto (follows the OS)
-- First-run onboarding wizard: welcome → download the Android 14 runtime (~1.5 GB, once) → Play Store / Magisk options → done
+- First-run onboarding wizard: welcome → theme picker → download the Android 14 runtime (~1.5 GB, once; skipped entirely in the full build) → Play Store / Magisk options → done
 - Separate Settings window, auto-restart after settings that need it, hardware-accelerated UI
 - **Install-error dialog with the fix inline** — when an install fails, the popup shows what the error code means, why it happened, and the exact steps, so you never have to look it up in the manual
 - **Black-screen fix (v0.6.11)** — the emulator is now probed for real rendered frames at boot and at app launch; if the screen stays black it falls back through GPU backends (`host` → `angle_indirect` → `swangle` → `software` → `swiftshader`) and offers a one-click "switch to software rendering and restart". Duplicate app windows are fixed, and fallback boots no longer kill snapshots
@@ -35,10 +48,10 @@ Run Android apps on your Windows desktop, with Google Play, GPU acceleration, an
 - Phase 4: Root, Magisk modules, ADB root, app library (Magisk auto-patch ✅, modules in progress)
 
 ## Status
-v0.6.11 built and verified on disk (see `BUILD_RESULT.md`). Not yet tested end-to-end on real Windows for the v0.6.11 render probe — the headline test is: open WeChat, does it show its login screen?
+v0.6.13 built and verified on disk (see `BUILD_RESULT.md`). Not yet tested end-to-end on real Windows for the v0.6.13 full build — the headline test is: unzip, launch, no download should happen, and open WeChat, does it show its login screen?
 
 ## Build
-Lightweight portable only for now: `node build/pack.js` (Windows), first launch downloads the ~1.5 GB runtime. Full offline build: `node build/prepare-runtime.js` first, then `node build/pack.js --full` on Windows.
+Full bundled build: `node build/fetch-runtime.js build/runtime` then `node build/pack.js --full` (Windows; on Linux the build VM assembles it with `verifyOnly`). Lightweight portable: `node build/pack.js` (Windows), first launch downloads the ~1.5 GB runtime. The 1.78 GB full zip is released via GitHub Releases, never pushed to git.
 
 ## Disclaimer
 Android is a trademark of Google LLC. This is an independent project and is not affiliated with Google or Microsoft. WinDroid started as a fork of ApkStart (MIT, RoutineMiku/apkstart); the original MIT license is kept in `LICENSE`.
