@@ -11,15 +11,48 @@
 
 Run Android apps on your Windows desktop, with Google Play, GPU acceleration, and root access built in. Microsoft killed WSA. This is the replacement, and it does what WSA never did.
 
-**Current version: v0.6.13** (2026-12-06) — full bundled build (1.78 GB, runtime included, first launch downloads nothing) plus the light build (102 MB, downloads the ~1.5 GB runtime on first launch). Tested on a real PC (RTX 4060, i5-12450H, 24 GB RAM). The app source is in this repo (`src/`, `package.json`); see `BUILD_RESULT.md` for the full build record. The 1.78 GB full zip is distributed as a GitHub Release, not in git (100 MB file limit).
+**Current version: v0.6.18** (2026-12-06) — full bundled build (runtime included, first launch downloads nothing) plus the light build (113 MB, reuses the v0.6.13 runtime folder if it sits next to it, otherwise downloads the ~1.5 GB runtime on first launch). Tested on a real PC (RTX 4060, i5-12450H, 24 GB RAM). The app source is in this repo (`src/`, `package.json`); see `BUILD_RESULT.md` for the full build record. The full zip is distributed as a GitHub Release, not in git (100 MB file limit).
+
+## Tutorial
+
+### Add the runtime to the portable build (make it a full build)
+The light portable build has no runtime inside. To turn it into a full build that works offline:
+1. Download both the **Full** build and the **Portable** build from the [Releases](https://github.com/sayyidlan/WinDroid/releases) page
+2. Unzip both folders next to each other
+3. Copy the `resources\runtime` folder from the Full folder into the Portable folder's `resources\` folder
+4. The Portable folder is now a full build — delete the Full folder if you want, and run `WinDroid.exe` from the Portable folder. No download happens on first launch.
+
+### Install from the Setup.exe (Inno Setup)
+1. Download `WinDroid-0.6.18-Portable-Setup.exe` (light, needs the runtime) or `WinDroid-0.6.18-Full-Setup.exe` (includes the runtime)
+2. Uninstall ApkStart first — the two conflict
+3. Run the Setup.exe and follow the wizard. The Full installer works right after install with no extra download.
+
+### Upload a build over 2 GB to GitHub Releases
+GitHub allows max **2 GB per file** in a Release (and 100 MB per file in git). A full build is ~2.5–2.9 GB, so split it first:
+1. Drag the big file onto `WinDroid-Split-For-GitHub.bat` — it cuts it into 1.5 GB parts (`*.part-00`, `*.part-01`, ...)
+2. Upload all the parts to the Release
+3. Users join them back with:
+   ```cmd
+   copy /b WinDroid-0.6.18-Full-Setup.exe.part-00+WinDroid-0.6.18-Full-Setup.exe.part-01 WinDroid-0.6.18-Full-Setup.exe
+   ```
 
 ## Why
 - WSA is discontinued, no Play Store, no root, no updates
 - Existing Android emulators are heavy, slow, full of ads, or locked down
 - Developers and power users want root, ADB, and real Android, not a walled garden
 
-## What works in v0.6.13
-- **Full bundled build** — emulator + platform-tools + AEHD + Google Play Android 14 image are inside the 1.78 GB zip; first launch downloads nothing (it still needs 1–2 minutes once to expand the system image). The light build (102 MB) is kept for users with good network
+## What works in v0.6.18
+- **Max font size on by default (v0.6.18)** — Android font scale is set to 1.30 on every boot; toggle in Settings → Display → 最大字体
+- **ADB auth fixed (v0.6.17)** — stale adb keys / snapshot state are fully wiped and re-created; the one-click fix verifies `adb devices` shows `device` before declaring success
+- **Camera (v0.6.17)** — virtual scene back camera, emulated front camera, switchable in Settings → Performance
+- **Audio both ways (v0.6.17)** — sound out and mic in; shared folder sync actually runs now (it was never started before)
+- **Fullscreen (v0.6.17)** — F11 / Esc, works for the desktop window too
+- **Desktop tile (v0.6.15)** — the Android home screen is a first-class tile in the app library; the app list re-scans on every open so all installed apps show
+- **Black-screen / crash capture (v0.6.15)** — the window is re-probed at +10s and +20s after launch; if the app died, the error dialog shows the first FATAL line from logcat and offers one-click software rendering
+- **32-bit ARM apps (v0.6.15)** — if an app crashes because it needs 32-bit ARM libs (e.g. WeChat), the dialog says so and offers to open the Play Store 64-bit version
+- **Kill all VM processes on exit (v0.6.16)** — emulator, qemu, adb, all gone; no more flashing black boxes or windows pinned on top
+- **Resolution + DPI (v0.6.16)** — 6 presets (540×960 to 1440×2560), font scales with resolution; onboarding language picker (8 languages, default English)
+- **Full bundled build** — emulator + platform-tools + AEHD + Google Play Android 14 image are inside the full zip; first launch downloads nothing (it still needs 1–2 minutes once to expand the system image). The light build (113 MB) is kept for users with good network
 - **adb download bug fixed (v0.6.12–v0.6.13)** — the real platform-tools zip is only 7.8 MB; v0.6.12 wrongly required 8 MiB and rejected every complete download. Fixed to 5 MB with zip-content + on-disk + execution checks. Downloads now show the real reason instead of blaming antivirus
 - **China-mirror fallback** — every domestic Android SDK mirror (Tsinghua, Aliyun, USTC, Tencent, 163, Huawei, BFSU) was verified dead (404), so `dl.google.com` stays first and the mirrors are opportunistic candidates the downloader probes automatically; failure text says plainly the China→Google network is unstable and suggests the full build
 - **Theme picker in onboarding** — all 6 themes, applied live including the title bar; the v0.6.13 fix for invisible text in onboarding (hardcoded dark colours → theme variables)
