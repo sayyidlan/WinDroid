@@ -13,6 +13,11 @@ Run Android apps on your Windows desktop, with Google Play, GPU acceleration, an
 
 **Current version: v0.6.18** (2026-12-06) — full bundled build (runtime included, first launch downloads nothing) plus the light build (113 MB, reuses the v0.6.13 runtime folder if it sits next to it, otherwise downloads the ~1.5 GB runtime on first launch). Tested on a real PC (RTX 4060, i5-12450H, 24 GB RAM). The app source is in this repo (`src/`, `package.json`); see `BUILD_RESULT.md` for the full build record. The full zip is distributed as a GitHub Release, not in git (100 MB file limit).
 
+## Community
+- [Discord](https://discord.gg/Qmt93kEBf) — chat, bug reports, feature requests
+- [GitHub Issues](https://github.com/sayyidlan/WinDroid/issues) — bug reports and feature requests
+- [Releases](https://github.com/sayyidlan/WinDroid/releases) — download the latest build
+
 ## Tutorial
 
 ### 1. Join the split parts back into the full build
