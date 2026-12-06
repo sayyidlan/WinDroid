@@ -918,6 +918,28 @@ function currentThemeBackground() {
   } catch (_) { return '#010102'; }
 }
 
+/**
+ * 主题换了，窗口 chrome 也要跟着换（v0.6.12）。
+ *
+ * 根因：titleBarOverlay（顶部那条放最小化/最大化/关闭的原生区域）只在建
+ * 主窗口时按当时主题设一次；之后换主题只改了网页 CSS，标题栏永远是旧颜色
+ * （默认纯黑）。现在主题一改就地重设：主窗口同时改 overlay + 底色，
+ * 设置/手册/报错窗口改底色。跟随系统（auto）时系统深浅一切换也重设。
+ */
+function applyThemeToWindows() {
+  const bg = currentThemeBackground();
+  const symbol = bg === '#ffffff' || bg === '#f3ecdd' ? '#141417' : '#f7f8f8';
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setTitleBarOverlay({ color: bg, symbolColor: symbol, height: 44 });
+      mainWindow.setBackgroundColor(bg);
+    }
+  } catch (_) { /* 窗口没了就跳过 */ }
+  for (const w of [settingsWindow, manualWindow, errorWindow]) {
+    try { if (w && !w.isDestroyed()) w.setBackgroundColor(bg); } catch (_) { /* ignore */ }
+  }
+}
+
 function createWindow({ show = true, file = null } = {}) {
   // 没指定页时按引导标记选：首次启动进向导，否则进主界面。
   const page = file || (store.getSettings().onboardingDone ? 'index.html' : 'onboarding.html');
@@ -2180,6 +2202,9 @@ function registerIpc() {
         w.webContents.send('settings:changed', { settings: next, restartPending: settingsRestartPending });
       }
     }
+    // 主题换了：标题栏/窗口底色立即跟着换，不用等重启（v0.6.12）。
+    // 以前只改网页 CSS，顶部原生标题栏永远是旧颜色。
+    if (patch && patch.theme !== undefined) applyThemeToWindows();
     // 界面语言变了：主进程词典 + 托盘菜单 + 所有已打开窗口即时切换。
     // 不重载窗口，正在运行的应用和未保存的界面状态都不受影响。
     if (patch && (patch.uiLanguage !== undefined || patch.language !== undefined)) {
@@ -3618,6 +3643,10 @@ if (!gotLock) {
     appLog(`start v${app.getVersion()} data=${store.DATA_DIR} pid=${process.pid}`);
     // 恢复上次选的独显/核显偏好（emulator.exe 可能被重装/更新，注册表值会丢）
     applyGpuPreference();
+    // 跟随系统（auto）时系统深浅一切换，标题栏/底色也跟着换（v0.6.12）。
+    nativeTheme.on('updated', () => {
+      try { if ((store.getSettings().theme || 'black') === 'auto') applyThemeToWindows(); } catch (_) { /* ignore */ }
+    });
 
     // WinDroid v3 新手引导：第一次启动不弹 splash，直接进向导窗口。
     const needOnboarding = !store.getSettings().onboardingDone;

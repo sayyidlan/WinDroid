@@ -463,7 +463,13 @@ function updateStepProgress(component, p) {
 }
 
 async function deployAll() {
-  if (state.setupBusy) return;
+  if (state.setupBusy) {
+    // 以前这里静默 return：万一 busy 卡住了，用户点按钮一点反应都没有，
+    // 和「按钮死了」一模一样。现在至少说一声，并顺手把卡住的状态清掉。
+    toast({ title: tr('m0067'), body: '如果一直这样，关掉设置窗口重开一次就好。', type: 'info' });
+    setStepBusy(state.setupBusy, false);
+    return;
+  }
   setStepBusy('all', true);
   try {
     // 一次调用把 adb / 引擎 / 系统镜像全装完，进度统一显示在唯一那一行
@@ -1552,6 +1558,7 @@ async function openSettings(focus) {
 async function initSettingsWindow() {
   document.body.classList.add('settings-win');
   applyTheme();
+  bindDeploy();
   bindSettings();
   bindSettingsCategory();
   bindAutodebug();
@@ -1831,6 +1838,13 @@ function bindSettings() {
       applyTheme(name);
     });
   });
+  // 主题旁边的重启按钮（v0.6.12）：标题栏是原生区域，万一换主题后没跟上，
+  // 点一下重启就一定跟上；不用再去别的地方找重启入口。
+  if ($('btnRestartForTheme')) {
+    $('btnRestartForTheme').addEventListener('click', async () => {
+      try { await api.restartApp(); } catch (e) { toast({ title: '重启失败', body: String(e && e.message ? e.message : e), type: 'error' }); }
+    });
+  }
   if ($('setUiLanguage')) {
     $('setUiLanguage').addEventListener('change', async (e) => {
       state.settings = await api.setSettings({ uiLanguage: e.target.value });
@@ -2700,6 +2714,66 @@ function bindSettings() {
 
 /* ---------------- 事件绑定 ---------------- */
 
+/**
+ * 部署区按钮绑定（v0.6.12）：主窗口和设置窗口共用。
+ *
+ * 根因：设置搬成独立窗口后，initSettingsWindow() 从不调 bindEvents()，
+ * 而「一键完成」等按钮全绑在 bindEvents() 里——设置窗口里的按钮一个
+ * 处理器都没有，点上去什么反应都没有。以后部署区加按钮只往这里加，
+ * 两个窗口都自动有。
+ */
+function bindDeploy() {
+  $('btnDeployAll')?.addEventListener('click', deployAll);
+  $('btnMarkInstalled')?.addEventListener('click', markInstalled);
+  $('btnGuideClose')?.addEventListener('click', () => { $('setupGuide').hidden = true; });
+  $('btnSetupAdvanced')?.addEventListener('click', () => {
+    const adv = document.querySelector('.advanced-group');
+    if (adv) {
+      adv.open = true;
+      adv.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+  });
+  $('setupSteps')?.addEventListener('click', onSetupStepsClick);
+}
+
+async function onSetupStepsClick(e) {
+  const btn = e.target.closest('[data-act]');
+  if (!btn || btn.disabled) return;
+  const act = btn.dataset.act;
+  if (act === 'emulator' || act === 'sysimg' || act === 'accel'
+    || act === 'adb' || act === 'qemu' || act === 'iso' || act === 'disk') {
+    const r = await runStep(act);
+    if (!r.ok) toast({ title: tr('m0309'), body: r.error, type: 'error', sticky: true });
+    return;
+  }
+  if (act === 'isoImport') {
+    const r = await api.importIso();
+    if (r.ok) { toast({ title: tr('m0310'), body: r.path, type: 'ok' }); refreshStatus(); }
+    else if (!r.canceled) toast({ title: tr('m0311'), body: r.error, type: 'error' });
+    return;
+  }
+  if (act === 'diskImport') {
+    const r = await api.importDisk();
+    if (r.ok) { toast({ title: tr('m0312'), body: tr('m0313'), type: 'ok' }); refreshStatus(); }
+    else if (!r.canceled) toast({ title: tr('m0311'), body: r.error, type: 'error' });
+    return;
+  }
+  if (act === 'install') { await startInstall(); return; }
+  if (act === 'vmStart') {
+    const t = toast({ title: tr('m0315'), body: tr('m0316'), sticky: true, spinner: true });
+    const r = await api.runtimeStart();
+    if (r.ok) { t.update({ title: tr('m0062'), type: 'ok' }); setTimeout(t.dismiss, 2200); }
+    else t.update({ title: tr('m0099'), body: r.error, type: 'error' });
+    refreshStatus();
+    return;
+  }
+  if (act === 'vmStop') {
+    await api.runtimeStop();
+    toast({ title: tr('m0319') });
+    refreshStatus();
+  }
+}
+
 function bindEvents() {
   // 链接统一走系统浏览器
   document.addEventListener('click', (e) => {
@@ -2729,16 +2803,7 @@ function bindEvents() {
   });
 
   // 运行时部署：入口已收进设置，这里只处理面板内的按钮
-  $('btnDeployAll').addEventListener('click', deployAll);
-  $('btnMarkInstalled').addEventListener('click', markInstalled);
-  $('btnGuideClose').addEventListener('click', () => { $('setupGuide').hidden = true; });
-  $('btnSetupAdvanced').addEventListener('click', () => {
-    const adv = document.querySelector('.advanced-group');
-    if (adv) {
-      adv.open = true;
-      adv.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    }
-  });
+  bindDeploy();
 
   // v0.6.9: 所有状态提示都能点——点哪里就跳到哪里，不再只写一行字让用户自己找。
   // 「需要部署」徽标和底部运行提示都直达设置 → 运行时 → 一键完成按钮，并闪一下高亮。
@@ -2756,43 +2821,7 @@ function bindEvents() {
     api.openSettingsWindow('envcheck').catch(() => {});
   });
 
-  $('setupSteps').addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-act]');
-    if (!btn || btn.disabled) return;
-    const act = btn.dataset.act;
-    if (act === 'emulator' || act === 'sysimg' || act === 'accel'
-      || act === 'adb' || act === 'qemu' || act === 'iso' || act === 'disk') {
-      const r = await runStep(act);
-      if (!r.ok) toast({ title: tr('m0309'), body: r.error, type: 'error', sticky: true });
-      return;
-    }
-    if (act === 'isoImport') {
-      const r = await api.importIso();
-      if (r.ok) { toast({ title: tr('m0310'), body: r.path, type: 'ok' }); refreshStatus(); }
-      else if (!r.canceled) toast({ title: tr('m0311'), body: r.error, type: 'error' });
-      return;
-    }
-    if (act === 'diskImport') {
-      const r = await api.importDisk();
-      if (r.ok) { toast({ title: tr('m0312'), body: tr('m0313'), type: 'ok' }); refreshStatus(); }
-      else if (!r.canceled) toast({ title: tr('m0311'), body: r.error, type: 'error' });
-      return;
-    }
-    if (act === 'install') { await startInstall(); return; }
-    if (act === 'vmStart') {
-      const t = toast({ title: tr('m0315'), body: tr('m0316'), sticky: true, spinner: true });
-      const r = await api.runtimeStart();
-      if (r.ok) { t.update({ title: tr('m0062'), type: 'ok' }); setTimeout(t.dismiss, 2200); }
-      else t.update({ title: tr('m0099'), body: r.error, type: 'error' });
-      refreshStatus();
-      return;
-    }
-    if (act === 'vmStop') {
-      await api.runtimeStop();
-      toast({ title: tr('m0319') });
-      refreshStatus();
-    }
-  });
+  $('setupSteps').addEventListener('click', onSetupStepsClick);
 
   const pick = async () => {
     const files = await api.pickApk();

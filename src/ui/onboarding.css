@@ -56,7 +56,7 @@ body { -webkit-user-select: none; }
 }
 .ob-steps li i { font-style: normal; font-size: 12px; font-weight: 600; }
 .ob-steps li em { font-style: normal; font-size: 10.5px; color: var(--faint); }
-.ob-steps li.active { color: #f7f8f8; }
+.ob-steps li.active { color: var(--text); } /* v0.6.13: was #f7f8f8 — invisible on light themes */
 .ob-steps li.active span { background: var(--brand); border-color: var(--brand); color: #fff; }
 .ob-steps li.done span { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink); }
 .ob-steps li.done { color: var(--muted); }
@@ -76,8 +76,8 @@ body { -webkit-user-select: none; }
 .ob-feats { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 10px; }
 .ob-feats li {
   display: flex; flex-direction: column; gap: 2px;
-  background: #141516;
-  border: 1px solid #23252a;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
   border-radius: 12px;
   padding: 12px 14px;
 }
@@ -85,19 +85,19 @@ body { -webkit-user-select: none; }
 .ob-feats span { color: var(--muted); line-height: 1.6; font-size: 12.5px; }
 
 .ob-status {
-  background: #141516;
-  border: 1px solid #23252a;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
   border-radius: 12px;
   padding: 12px 14px;
-  color: #d0d6e0;
+  color: var(--text-2);
   line-height: 1.6;
   margin-bottom: 12px;
 }
 .ob-status.ok { border-color: rgba(94, 106, 210, .5); color: var(--brand-ink); }
-.ob-status.err { border-color: #e5484d; color: #ff8589; }
+.ob-status.err { border-color: #e5484d; color: var(--danger); } /* v0.6.13: old #ff8589 unreadable on light themes */
 
 .ob-progress { margin: 4px 0 12px; }
-.ob-bar { height: 8px; border-radius: 999px; background: #141516; border: 1px solid #23252a; overflow: hidden; }
+.ob-bar { height: 8px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; }
 .ob-fill { height: 100%; width: 0%; background: var(--brand); border-radius: 999px; transition: width .2s ease; }
 .ob-fill.indeterminate { width: 30% !important; /* v0.6.9: 无限滑动改静态 30%，进度由 JS 的 width 更新 */ }
 @keyframes ob-slide { from { margin-left: 0; } to { margin-left: 70%; } }
@@ -107,8 +107,8 @@ body { -webkit-user-select: none; }
 
 .ob-toggle {
   display: flex; gap: 12px; align-items: flex-start;
-  background: #141516;
-  border: 1px solid #23252a;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
   border-radius: 12px;
   padding: 14px;
   margin-bottom: 10px;
@@ -124,18 +124,18 @@ body { -webkit-user-select: none; }
 
 .ob-summary { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 8px; }
 .ob-summary li {
-  background: #141516;
-  border: 1px solid #23252a;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
   border-radius: 12px;
   padding: 10px 14px;
-  color: #d0d6e0; line-height: 1.6;
+  color: var(--text-2); line-height: 1.6;
 }
-.ob-summary li b { color: #f7f8f8; }
+.ob-summary li b { color: var(--text); }
 
 .ob-footer {
   display: flex; align-items: center; gap: 10px;
   margin-top: 24px; padding-top: 16px;
-  border-top: 1px solid #23252a;
+  border-top: 1px solid var(--line);
 }
 .ob-spacer { flex: 1; }
 
@@ -143,15 +143,20 @@ body { -webkit-user-select: none; }
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 36px; padding: 0 16px;
   border-radius: 8px;
-  border: 1px solid #34343a;
-  background: #141516;
-  color: #f7f8f8;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-2);
+  color: var(--text);
   font-size: 13px; font-family: inherit; font-weight: 600;
   cursor: pointer;
 }
-.btn:hover { background: #1a1b1d; }
+.btn:hover { background: var(--panel); }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 .btn.primary:hover { background: #6b78dd; }
 .btn.ghost { background: transparent; }
-.btn.ghost:hover { background: #18191a; }
+.btn.ghost:hover { background: var(--panel-2); }
+
+/* v0.6.12: 第 1 步的主题选择（复用 theme.css 的 .theme-grid/.theme-opt）。 */
+.ob-theme { margin-top: 18px; }
+.ob-theme > b { display: block; font-size: 13px; margin-bottom: 4px; }
+.ob-theme-sub { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.6; margin-bottom: 10px; }

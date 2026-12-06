@@ -105,6 +105,12 @@ if (String(_windroidPlayDefault.api) !== PLAY_SYSIMG.api) {
 const DEFAULT_SYSIMG = PLAY_SYSIMG;
 
 const MIN_SIZE = {
+  // v0.6.13: 曾是 8MB，但 Google 现在的 platform-tools zip 只有 7.8MB
+  // （2026-11-16 版实测 8,188,601 字节，zip 本身完整、adb.exe + 两个 DLL 都在）。
+  // 硬编码 8MB 会把每个完整包都判成「下载不完整」—— 这就是用户和 CI 上
+  // 「adb 安装包下载不完整（7.8 MB）」的真正原因，不是网络、不是杀毒软件。
+  // 真正的完整性由 verifyPlatformToolsZip + 落盘校验 + adbVersion 探查来保证，
+  // 这里只拦明显截断的包（<5MB）。
   adb: 5 * 1024 * 1024,
   qemu: 60 * 1024 * 1024,
   iso: 400 * 1024 * 1024,
@@ -125,6 +131,58 @@ function run(cmd, args, { timeout = 60000, cwd, windowsHide = true } = {}) {
 function fileSize(p) {
   try { return fs.statSync(p).size; } catch (_) { return 0; }
 }
+
+/**
+ * 真正跑一次可执行文件并说清「为什么不行」，而不是只返回 ok:false。
+ *
+ * 背景（v0.6.12）：用户机器上 adb 反复报「解压后无法运行，请检查是否被杀毒软件
+ * 拦截」，但 Windows Defender 隔离区里什么都没有、点重试也没用。旧的 adbVersion()
+ * 把 spawn 的真实错误（退出码、stderr、文件缺失、缺 DLL）全丢了，只剩一句猜
+ * 测是杀毒软件——谁都没法定位。现在 probe 返回 {ok, reason, detail}：
+ *   missing      文件根本不存在
+ *   empty        文件是 0 字节（解压/下载没写完）
+ *   missing-dlls adb.exe 在，但同目录缺 AdbWinApi.dll / AdbWinUsbApi.dll
+ *                （安装包不完整——最常见的真因；杀毒软件通常是背锅的）
+ *   spawn-failed 启动失败：退出码 / 系统报错原文 / stderr 前 200 字
+ *   timeout      10 秒没跑完（机器极慢或进程挂住）
+ *   no-version   跑起来了但输出里没有版本号（文件不对、不是 adb）
+ * `platform` 只为测试注入，默认 process.platform；DLL 检查只在 win32 做。
+ */
+async function probeExecutable(exe, args, { timeout = 10000, dlls = [], platform = process.platform } = {}) {
+  let size = 0;
+  try { size = fs.statSync(exe).size; } catch (_) {
+    return { ok: false, reason: 'missing', detail: `找不到文件：${exe}` };
+  }
+  if (size <= 0) {
+    return { ok: false, reason: 'empty', detail: `文件是 0 字节（没写完）：${exe}` };
+  }
+  if (platform === 'win32' && dlls.length) {
+    const missingDlls = dlls.filter((d) => !fs.existsSync(path.join(path.dirname(exe), d)));
+    if (missingDlls.length) {
+      return {
+        ok: false, reason: 'missing-dlls',
+        detail: `adb.exe 已解压（${(size / 1048576).toFixed(1)} MB），但同目录缺少 ${missingDlls.join('、')} —— 安装包不完整，重新下载一般就能好`,
+      };
+    }
+  }
+  const r = await run(exe, args, { timeout });
+  if (!r.ok) {
+    const err = r.error;
+    const code = err && err.code !== undefined ? String(err.code) : String(r.code);
+    const sysMsg = err && err.message ? err.message : '';
+    const std = String(r.stderr || '').trim().slice(0, 200);
+    const killed = err && (err.signal === 'SIGTERM' || code === 'ETIMEDOUT');
+    return {
+      ok: false,
+      reason: killed ? 'timeout' : 'spawn-failed',
+      detail: killed
+        ? `adb.exe 10 秒没跑完（可能被挂住了），请重启一次电脑再试`
+        : `adb.exe 启动失败（退出码 ${code}${sysMsg ? `，${sysMsg}` : ''}${std ? `，${std}` : ''}）。如果是杀毒软件拦截，Windows 安全中心 → 保护历史里会有记录；没有记录就是文件本身有问题，点重新下载`,
+    };
+  }
+  return { ok: true, stdout: r.stdout, stderr: r.stderr };
+}
+
 
 /**
  * 是不是「文件被占着写不进去」的错误：EBUSY（文件正被使用）、EPERM/EACCES
@@ -158,6 +216,41 @@ function provisionDirWritable(dir) {
   }
   _dirWritableCache.set(dir, ok);
   return ok;
+}
+
+/**
+ * 解压前验 platform-tools 安装包：必须含 adb.exe + 两个 DLL，缺一个都算包不完整。
+ * Google 官方包一直是这个结构；缺 DLL 的包解完 adb 也跑不起来（Windows 报
+ * 0xc0000135），以前要等最后一步才露馅。包坏了就直接说包坏了，别赖杀毒软件。
+ */
+const PLATFORM_TOOLS_REQUIRED = [
+  'platform-tools/adb.exe',
+  'platform-tools/AdbWinApi.dll',
+  'platform-tools/AdbWinUsbApi.dll',
+];
+function verifyPlatformToolsZip(zipPath) {
+  const zip = new ZipArchive(fs.readFileSync(zipPath));
+  const missing = PLATFORM_TOOLS_REQUIRED.filter((n) => {
+    const e = zip.entries.get(n);
+    return !e || e.uncompSize <= 0;
+  });
+  if (missing.length) {
+    discardPartial(zipPath);
+    throw new Error(`adb 安装包不完整：里面没有 ${missing.map((n) => n.split('/')[1]).join('、')}（下载被截断或被换了内容）。已清理，请点重新下载。`);
+  }
+}
+
+/** 落盘校验：adb.exe + 两个 DLL 必须在磁盘上且大小正常。 */
+function checkPlatformToolsOnDisk(adbDir) {
+  const missing = [];
+  for (const f of ['adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll']) {
+    const fp = path.join(adbDir, f);
+    let size = 0;
+    try { size = fs.statSync(fp).size; } catch (_) { /* 不存在 */ }
+    if (size <= 0) missing.push(f);
+  }
+  if (missing.length) return { ok: false, detail: `缺少 ${missing.join('、')}` };
+  return { ok: true };
 }
 
 /**
@@ -198,7 +291,14 @@ function statKey(p) {
 }
 
 class Provisioner {
-  constructor(appRoot) {
+  constructor(appRoot, opts = {}) {
+    // v0.6.13 verifyOnly：只在 Linux 上组装 Windows 完整版时用
+    // （build/fetch-runtime.js 在非 win32 上自动开）。
+    // Windows 的 adb.exe / emulator.exe 在 Linux 上根本跑不起来，
+    // 安装后的「跑一次验版本」必然失败——不是文件坏了，是平台不对。
+    // verifyOnly 下只验「文件在、大小正常」，不执行 exe；线上 Windows
+    // 流程不受影响（默认关闭）。
+    this._verifyOnly = !!opts.verifyOnly;
     this.appRoot = appRoot;
     this._hypervisor = null;
     this._cache = { adbVersion: '', qemuVersion: '' };
@@ -389,22 +489,48 @@ class Provisioner {
     return this._hypervisor;
   }
 
-  async adbVersion() {
+  /** 安装/解压之后必须调：否则 30 秒缓存里还是解压前那个「跑不起来」的结论，
+   *  新解出来的 adb.exe 一次都不会被真正跑——下载明明成功了也照样报错。
+   *  这就是 v0.6.11 之前「重试也没用」的一个真因：每次重试都在 30 秒窗口内，
+   *  拿到的全是缓存里的旧失败。 */
+  invalidateAdbCache() {
+    this._adbCache = null;
+    this._cache.adbVersion = '';
+  }
+
+  async adbVersion({ fresh = false } = {}) {
     // 30s 缓存，避免状态轮询频繁拉起外部进程
-    if (this._adbCache && Date.now() - this._adbCache.at < 30000) return this._adbCache.value;
+    if (!fresh && this._adbCache && Date.now() - this._adbCache.at < 30000) return this._adbCache.value;
     const { adbExe, adbDir } = this.paths();
     const candidates = [adbExe, path.join(this.appRoot, 'tools', 'platform-tools', 'adb.exe')];
-    for (const c of candidates) {
-      if (!fs.existsSync(c)) continue;
-      const r = await run(c, ['version'], { timeout: 10000 });
-      if (r.ok) {
-        const m = /version\s+([\d.]+)/i.exec(r.stdout);
-        const v = { ok: true, path: c, version: m ? m[1] : r.stdout.split('\n')[0].trim() };
-        this._adbCache = { at: Date.now(), value: v };
-        return v;
+    if (this._verifyOnly) {
+      for (const c of candidates) {
+        try {
+          if (fs.statSync(c).size > 0) {
+            const v = { ok: true, path: c, version: 'assembled' };
+            this._adbCache = { at: Date.now(), value: v };
+            return v;
+          }
+        } catch (_) { /* 下一个候选 */ }
       }
     }
-    this._adbCache = { at: Date.now(), value: { ok: false, path: '', version: '' } };
+    let lastProbe = null;
+    for (const c of candidates) {
+      // eslint-disable-next-line no-await-in-loop
+      const probe = await probeExecutable(c, ['version'], { timeout: 10000, dlls: ['AdbWinApi.dll', 'AdbWinUsbApi.dll'] });
+      lastProbe = { ...probe, path: c };
+      if (!probe.ok) continue;
+      const m = /version\s+([\d.]+)/i.exec(probe.stdout);
+      if (!m) {
+        lastProbe = { ok: false, reason: 'no-version', detail: `adb.exe 跑起来了，但输出里没有版本号（文件可能不对）：${String(probe.stdout || '').trim().slice(0, 120)}`, path: c };
+        continue;
+      }
+      const v = { ok: true, path: c, version: m[1] };
+      this._adbCache = { at: Date.now(), value: v };
+      return v;
+    }
+    const v = { ok: false, path: '', version: '', reason: lastProbe ? lastProbe.reason : 'missing', detail: lastProbe ? lastProbe.detail : '找不到 adb.exe' };
+    this._adbCache = { at: Date.now(), value: v };
     return this._adbCache.value;
   }
 
@@ -545,25 +671,56 @@ class Provisioner {
   async installAdb(onProgress = () => {}) {
     const p = this.ensureDirs();
     await this.guardDisk('adb', p.root);
+    // v0.6.12：先把旧结论清掉——checkEnv() 在下载前探过一次（文件还不存在，
+    // 结论是失败），30 秒缓存不清理的话，解压完这次探查直接返回旧失败，
+    // 新文件一次都没被跑过就报「无法运行」。
+    this.invalidateAdbCache();
+    // 先停掉占着旧 adb.exe 的进程再解压：正在运行的 adb server / 模拟器不先停，
+    // 写 adb.exe 那一步就会 EBUSY。以前只在解压重试时才停，等于先撞墙再处理。
+    await this._stopLockingProcesses().catch(() => {});
     const zipPath = path.join(p.tmp, 'platform-tools.zip');
     onProgress({ stage: 'download', message: '下载 Android platform-tools（约 8MB）…', percent: 2 });
 
-    await downloadAny(SOURCES.adb, zipPath, {
-      onProgress: (pr) => onProgress({
-        stage: 'download',
-        message: `下载 adb… ${(pr.got / 1048576).toFixed(1)}MB / ${(pr.total / 1048576).toFixed(1)}MB`,
-        percent: pr.percent,
-        speed: pr.speed,
-      }),
-    });
+    // v0.6.13: 走 _downloadUrls，国内镜像候选（见 sources.js 的 GOOGLE_MIRRORS）
+    // 才能生效；单 Google 源 + retries 2 在国内经常中途断开。失败时不再赖杀毒软件。
+    let adbDownloaded = false;
+    let adbDlErr = null;
+    try {
+      await downloadAny(this._downloadUrls(SOURCES.adb[0]), zipPath, {
+        retries: 3,
+        onProgress: (pr) => onProgress({
+          stage: 'download',
+          message: `下载 adb… ${(pr.got / 1048576).toFixed(1)}MB / ${(pr.total / 1048576).toFixed(1)}MB`,
+          percent: pr.percent,
+          speed: pr.speed,
+        }),
+      });
+      adbDownloaded = true;
+    } catch (e) {
+      adbDlErr = e;
+    }
+    if (!adbDownloaded) {
+      throw new Error(`adb 下载失败：${adbDlErr ? adbDlErr.message : '未知错误'}。国内到 Google 下载服务器（dl.google.com）的网络经常中途断开，不是杀毒软件的问题；建议直接用完整版 WinDroid（已内置运行时，不用下载），或换个网络再点重新下载。`);
+    }
 
     assertComplete(zipPath, MIN_SIZE.adb, 'adb 安装包');
+    // 解压前先验包：包里必须有 adb.exe + 两个 DLL，缺一个都说明包不完整
+    // （下载被截断/被中间层换了内容），解了也是白解。以前这里不验，缺 DLL
+    // 的包解完才在「adb 无法运行」那一步露馅，还赖给杀毒软件。
+    verifyPlatformToolsZip(zipPath);
 
     onProgress({ stage: 'extract', message: '解压 adb…', percent: 92 });
     await this.extractZip(zipPath, p.root);
 
-    const v = await this.adbVersion();
-    if (!v.ok) throw new Error('adb 解压后无法运行，请检查是否被杀毒软件拦截');
+    // 落盘再验一次：adb.exe 和 DLL 必须真的在磁盘上、大小正常。
+    const diskCheck = checkPlatformToolsOnDisk(p.adbDir);
+    if (!diskCheck.ok) {
+      discardPartial(zipPath);
+      throw new Error(`adb 解压后不完整：${diskCheck.detail}。安装包可能下载不完整，请点重新下载（会重新拉一遍安装包）。`);
+    }
+    this.invalidateAdbCache();
+    const v = await this.adbVersion({ fresh: true });
+    if (!v.ok) throw new Error(`adb 解压后无法运行：${v.detail || '未知原因'}。`);
 
     fs.rmSync(zipPath, { force: true });
     store.saveSettings({ adbPath: v.path });
@@ -892,6 +1049,19 @@ class Provisioner {
     }
     const p = this.paths();
     const candidates = [p.emulatorExe, path.join(this.appRoot, 'engine', 'emulator', 'emulator.exe')];
+    if (this._verifyOnly) {
+      for (const c of candidates) {
+        try {
+          if (fs.statSync(c).size > 0) {
+            const v = { ok: true, path: c, version: 'assembled' };
+            this._cache.emulatorVersion = v;
+            this._cache.emulatorVerAt = Date.now();
+            return v;
+          }
+        } catch (_) { /* 下一个候选 */ }
+      }
+      return { ok: false, path: '', version: '' };
+    }
     for (const c of candidates) {
       if (!fs.existsSync(c)) continue;
       // 上一次会话探测过、且引擎文件没变：直接用落盘结果（省掉一次 1s+ 的进程拉起）
@@ -1233,8 +1403,17 @@ class Provisioner {
     // SDK root 必须同时具备 platform-tools，否则 emulator 拒绝启动
     this.ensurePlatformTools();
 
+    // v0.6.12：和 adb 一样，解压前探过一次的「跑不起来」结论有 30 秒缓存，
+    // 不清掉这次探查直接返回旧失败。先清缓存，再真跑一次，失败要说清原因。
+    this._cache.emulatorVersion = null;
+    this._cache.emulatorVerAt = 0;
+    this.invalidateEnvCache();
     const v = await this.emulatorVersion();
-    if (!v.ok) throw new Error('emulator 解压后无法运行，请检查是否被杀毒软件拦截');
+    if (!v.ok) {
+      const exe = this.paths().emulatorExe;
+      const probe = await probeExecutable(exe, ['-version'], { timeout: 20000 });
+      throw new Error(`运行时引擎解压后无法运行：${probe.detail || '未知原因'}。`);
+    }
     this._cache.emulatorVersion = v.version;
     onProgress({ stage: 'done', message: `运行时引擎 ${v.version} 就绪`, percent: 100 });
     return v;
@@ -1650,4 +1829,4 @@ class Provisioner {
   }
 }
 
-module.exports = { Provisioner, SOURCES, MIN_SIZE, absUrl, baseOf, isLockError };
+module.exports = { Provisioner, SOURCES, MIN_SIZE, absUrl, baseOf, isLockError, probeExecutable };

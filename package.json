@@ -1,7 +1,7 @@
 {
   "name": "windroid",
   "productName": "WinDroid",
-  "version": "0.6.11",
+  "version": "0.6.13",
   "description": "WinDroid — Windows 安卓应用运行器：双击 APK 即装，应用以独立窗口与桌面图标运行，自带 Play 商店与一键 Magisk root（基于 ApkStart）",
   "main": "src/main.js",
   "author": "WinDroid (based on ApkStart by RoutineMiku)",
@@ -35,7 +35,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "test": "node test/i18n-test.js && node test/i18n-source-test.js && node test/magisk-datadir-test.js && node test/run-tests.js && node test/android-test.js && node test/range-validation-test.js && node test/version-test.js && node test/display-scale-test.js && node test/cross-pc-test.js && node test/resources-test.js && node test/drivers-test.js && node test/preflight-test.js && node test/standalone-test.js && node test/boot-auth-test.js && node test/issue-hardening-test.js && node test/autodebug-test.js && node test/settings-categories-test.js && node test/engine-test.js && node test/manual-test.js && node test/incremental-test.js && node test/auto-test.js && node test/onboarding-test.js && node test/magisk-auto-test.js && node test/launcher-test.js && node test/settings-window-test.js && node test/install-error-test.js && node test/avd-name-test.js && node test/arm-translation-test.js && node test/rebrand-sweep-test.js && node test/render-black-test.js && node test/datadir-ebusy-test.js",
+    "test": "node test/i18n-test.js && node test/i18n-source-test.js && node test/magisk-datadir-test.js && node test/run-tests.js && node test/android-test.js && node test/range-validation-test.js && node test/version-test.js && node test/display-scale-test.js && node test/cross-pc-test.js && node test/resources-test.js && node test/drivers-test.js && node test/preflight-test.js && node test/standalone-test.js && node test/boot-auth-test.js && node test/issue-hardening-test.js && node test/autodebug-test.js && node test/settings-categories-test.js && node test/engine-test.js && node test/manual-test.js && node test/incremental-test.js && node test/auto-test.js && node test/onboarding-test.js && node test/magisk-auto-test.js && node test/launcher-test.js && node test/settings-window-test.js && node test/install-error-test.js && node test/avd-name-test.js && node test/arm-translation-test.js && node test/rebrand-sweep-test.js && node test/render-black-test.js && node test/datadir-ebusy-test.js && node test/adb-probe-test.js && node test/theme-titlebar-test.js && node test/full-bundle-test.js",
     "i18n:extract": "node tools/i18n/extract.js",
     "i18n:check": "node tools/check-i18n.js",
     "test:ui": "electron test/settings-ui-test.js",

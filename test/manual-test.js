@@ -40,7 +40,7 @@ test('每个主题的锚点都存在于随包 HTML', () => {
 });
 
 test('手册正文包含 0.6.4 版本号与声音章节', () => {
-  assert(html.includes('v0.6.11'), '手册应标注 v0.6.11');
+  assert(html.includes('v0.6.13'), '手册应标注 v0.6.13');
   assert(html.includes('应用没有声音'), '手册应有声音排障章节');
   assert(html.includes('内置使用手册与自动教程'), '手册应说明自动教程');
 });

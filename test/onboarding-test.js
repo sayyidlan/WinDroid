@@ -148,9 +148,9 @@ test('theme.css：标题栏深色，无白渐变、无绿', () => {
   assert.match(css, /\.empty-card \{/);
 });
 
-test('版本号已是 0.6.11', () => {
+test('版本号已是 0.6.13', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '0.6.11');
+  assert.equal(pkg.version, '0.6.13');
 });
 
 console.log(`\n结果：${passed} 通过，${failed} 失败\n`);

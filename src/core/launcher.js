@@ -28,6 +28,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const { downloadAnyParallel } = require('./download');
+const { Sources } = require('./sources');
 
 const LAWNCHAIR = {
   name: 'Lawnchair',
@@ -180,7 +181,10 @@ async function install({ client, tmpDir, onProgress = () => {}, fetchJson, downl
     if (needDownload) {
       log('download', `正在下载 Lawnchair ${tag}（约 ${Math.round(rel.size / 1048576) || 17}MB，一次就好）…`, 10);
       const dl = downloadFn || downloadAnyParallel;
-      await dl([rel.url], apkPath, {
+      // v0.6.13: GitHub 直链也挂 ghfast / gh-proxy 候选（国内直连 github.com
+      // 经常几十 KB/s 或超时）；原地址排第一，镜像由下载器探针自动筛选。
+      const urls = new Sources(() => { try { return require('./store').getSettings(); } catch (_) { return {}; } }).candidates(rel.url);
+      await dl(urls.length ? urls : [rel.url], apkPath, {
         connections: 2,
         minChunk: 4 * 1024 * 1024,
         onProgress: (pr) => log('download',

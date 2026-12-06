@@ -130,8 +130,8 @@ test('页脚是卡片的一部分：底角圆角 + 主题色，不再是光秃�
   assert.match(css, /#restartHint \{ color: var\(--brand-ink\); font-weight: 600; \}/);
 });
 
-test('版本号已是 0.6.11', () => {
-  assert.equal(JSON.parse(read('package.json')).version, '0.6.11');
+test('版本号已是 0.6.13', () => {
+  assert.equal(JSON.parse(read('package.json')).version, '0.6.13');
 });
 
 console.log(`\n结果：${passed} 通过，${failed} 失败\n`);

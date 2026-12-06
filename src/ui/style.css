@@ -827,7 +827,7 @@ body.settings-win .toast-wrap { bottom: 16px; }
   margin-left: auto;
   font-size: 11.5px;
   color: var(--muted);
-  background: #141516;
+  background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: 999px;
   padding: 4px 10px;

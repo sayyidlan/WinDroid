@@ -23,7 +23,9 @@ const store = require('../src/core/store');
 store.saveSettings({ runtime: { dir: outRoot } });
 
 const { Provisioner } = require('../src/core/provision');
-const prov = new Provisioner(path.resolve(__dirname, '..'));
+// v0.6.13: Linux 上组装 Windows 运行时，adb.exe / emulator.exe 跑不起来，
+// 安装后的执行探查必然失败——只验文件，不执行（见 Provisioner verifyOnly）。
+const prov = new Provisioner(path.resolve(__dirname, '..'), { verifyOnly: process.platform !== 'win32' });
 
 const log = (p) => console.log(`[${p.stage}] ${p.message} ${p.percent != null ? p.percent + '%' : ''}`);
 

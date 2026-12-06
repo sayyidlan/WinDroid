@@ -111,6 +111,7 @@ function renderSummary() {
   const magisk = $('optMagisk').checked;
   const items = [
     `<li><b>运行时：</b>${SUMMARY.runtime || '未下载（稍后可在主界面一键部署）'}</li>`,
+    `<li><b>主题：</b>${SUMMARY.theme || '纯黑（默认）'}</li>`,
     `<li><b>Play 商店：</b>${play ? '已开启（带 Play 商店的系统镜像）' : '已关闭（纯净镜像，无商店）'}</li>`,
     `<li><b>Magisk Root：</b>${magisk ? '已开启' : '未开启'}${magisk && !$('ramdiskPath').textContent ? '（尚未提供修补好的 ramdisk，开启后暂不生效，可在设置 → Magisk 里点「一键修补 ramdisk」）' : ''}</li>`,
     `<li><b>桌面启动器：</b>${$('optLauncher').checked ? 'Lawnchair（第一次开机后自动装）' : '系统自带桌面（以后可在设置 → 实验室里换 Lawnchair）'}</li>`,
@@ -140,6 +141,23 @@ function bind() {
   $('btnSkip').addEventListener('click', finish);
   $('btnDownload').addEventListener('click', startDownload);
   $('btnRetry').addEventListener('click', startDownload);
+
+  // Step 1 主题：点一下立即换（网页 + 标题栏都换），改动即保存（v0.6.12）。
+  const obThemeName = (el) => (el && el.dataset && el.dataset.theme) || 'black';
+  const obThemeLabel = (name) => ({ black: '纯黑', white: '纯白', desert: '沙漠', oasis: '绿洲', geek: '极客风', auto: '黑白自动切换' }[name] || '纯黑');
+  document.querySelectorAll('#obThemeGrid .theme-opt').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const name = obThemeName(b);
+      document.querySelectorAll('#obThemeGrid .theme-opt').forEach((x) => x.classList.toggle('on', x === b));
+      const resolved = name === 'auto'
+        ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'black' : 'white')
+        : name;
+      document.documentElement.dataset.theme = resolved;
+      try { localStorage.setItem('windroid.theme', resolved); } catch (_) { /* ignore */ }
+      SUMMARY.theme = obThemeLabel(name);
+      try { await api.setSettings({ theme: name }); } catch (_) { /* ignore */ }
+    });
+  });
 
   // Step 3 选项：改动即保存（用户中途关掉向导也不会丢选择）。
   $('optPlay').addEventListener('change', async (e) => {
@@ -195,6 +213,12 @@ async function init() {
         $('ramdiskRow').hidden = false;
       }
       if (m.ramdiskPath) $('ramdiskPath').textContent = m.ramdiskPath;
+    }
+    if (s && s.theme) {
+      const saved = s.theme;
+      document.querySelectorAll('#obThemeGrid .theme-opt').forEach((x) => x.classList.toggle('on', x.dataset.theme === saved));
+      const label = { black: '纯黑', white: '纯白', desert: '沙漠', oasis: '绿洲', geek: '极客风', auto: '黑白自动切换' }[saved];
+      if (label) SUMMARY.theme = label;
     }
   } catch (_) { /* 默认值即可 */ }
   showStep(1);

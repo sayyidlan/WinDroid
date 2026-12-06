@@ -46,6 +46,45 @@ const KNOWN_MIRRORS = [
 ];
 
 /**
+ * 国内 Android SDK 镜像站（只改 host，路径原样保留）。
+ *
+ * v0.6.13 实测（2026-12-06，从本机逐个 HEAD 验过）：
+ *   清华 / 阿里云 / 中科大 / 腾讯 / 163 / 华为云 / 北外 ——
+ *   platform-tools-latest-windows.zip 与 repository2-3.xml 全部 404，
+ *   这些站的 Android 镜像要么只剩索引、要么已经下线。
+ * 所以这里**不能**写「首选国内镜像」：写了就是撒谎。
+ * 做法是：dl.google.com 永远排第一（它在国内能连，只是慢、容易中途断），
+ * 镜像站排后面当候选；downloadAny / downloadAnyParallel 在下载前会用
+ * Range 探针验每个源，404 / 不支持断点续传的源会被自动跳过，不会拖慢下载。
+ * 哪天某个镜像站恢复了这些文件，它会被自动用上，不用改代码。
+ * 用户也可以在设置里填自定义 mirrorPrefix（见 mirrorList）。
+ */
+const GOOGLE_MIRRORS = [
+  'https://mirrors.tuna.tsinghua.edu.cn/',
+  'https://mirrors.aliyun.com/',
+  'https://mirrors.ustc.edu.cn/',
+  'https://mirrors.cloud.tencent.com/',
+  'https://mirrors.163.com/',
+  'https://mirrors.huaweicloud.com/',
+  'https://mirrors.bfsu.edu.cn/',
+];
+
+/** dl.google.com 地址的国内镜像候选：只换 host，路径不动。 */
+function googleMirrorCandidates(url) {
+  let u;
+  try { u = new URL(url); } catch (_) { return []; }
+  if (u.host.toLowerCase() !== 'dl.google.com') return [];
+  const out = [];
+  for (const m of GOOGLE_MIRRORS) {
+    try {
+      const base = new URL(m);
+      out.push(`${base.origin}${u.pathname}${u.search}`);
+    } catch (_) { /* 跳过写坏的镜像地址 */ }
+  }
+  return out;
+}
+
+/**
  * 一次测速的采样字节数。
  * 128KB 太小：握手 + TLS 就有几百毫秒，测出来的「速度」其实主要在测延迟，
  * 会把「延迟高但带宽大」的源误判成慢。256KB 能把两者分开，流量也可以接受。
@@ -62,7 +101,7 @@ function openUrl(url, { timeout = 10000, headers = {}, redirects = 0, followRedi
       method: 'GET',
       timeout,
       headers: {
-        'User-Agent': 'WinDroid/0.6.11 (Windows)',
+        'User-Agent': 'WinDroid/0.6.13 (Windows)',
         'Accept-Encoding': 'identity',
         ...headers,
       },
@@ -441,10 +480,20 @@ class Sources {
       let host = '';
       try { host = new URL(url).host.toLowerCase(); } catch (_) { continue; }
       const isGithub = /(^|\.)github\.com$/.test(host) || /(^|\.)githubusercontent\.com$/.test(host);
-      if (!isGithub) continue;
-      for (const m of mirrors) {
-        const u = withMirror(url, m);
-        if (u && !out.includes(u)) out.push(u);
+      if (isGithub) {
+        for (const m of mirrors) {
+          const u = withMirror(url, m);
+          if (u && !out.includes(u)) out.push(u);
+        }
+        continue;
+      }
+      // v0.6.13: dl.google.com 的地址也挂国内镜像候选（原地址永远排第一，
+      // 镜像站 404 会被下载器的 Range 探针自动跳过）。国内用户下 adb /
+      // 模拟器 / 系统镜像中途断开时，换源重试而不是直接报错。
+      if (host === 'dl.google.com') {
+        for (const u of googleMirrorCandidates(url)) {
+          if (!out.includes(u)) out.push(u);
+        }
       }
     }
     return out;
@@ -504,4 +553,4 @@ class Sources {
   }
 }
 
-module.exports = { Sources, SOURCES, measure, KNOWN_MIRRORS, withMirror, mirrorList };
+module.exports = { Sources, SOURCES, measure, KNOWN_MIRRORS, GOOGLE_MIRRORS, googleMirrorCandidates, withMirror, mirrorList };
