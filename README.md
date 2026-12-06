@@ -23,11 +23,15 @@ copy /b WinDroid-0.6.18-Full-Setup.exe.part-00+WinDroid-0.6.18-Full-Setup.exe.pa
 Run the joined `WinDroid-0.6.18-Full-Setup.exe` to install — the runtime is already inside, no download needed.
 
 ### 2. Add the runtime to the portable build (make it a full build)
-The light portable build has no runtime inside. To turn it into a full build that works offline:
-1. Download both the **Full** build and the **Portable** build from the [Releases](https://github.com/sayyidlan/WinDroid/releases) page (join the Full parts first if it came split, see step 1)
-2. Unzip both folders next to each other
-3. Copy the `resources\runtime` folder from the Full folder into the Portable folder's `resources\` folder
-4. The Portable folder is now a full build — delete the Full folder if you want, and run `WinDroid.exe` from the Portable folder. No download happens on first launch.
+The light portable build has no runtime inside. The runtime is uploaded separately as split parts. To turn the portable build into a full build that works offline:
+1. Download the **Portable** build and the **runtime** parts (`runtime.zip.part-00`, `runtime.zip.part-01`, ...) from the [Releases](https://github.com/sayyidlan/WinDroid/releases) page
+2. Join the runtime parts back into one file:
+   ```cmd
+   copy /b runtime.zip.part-00+runtime.zip.part-01 runtime.zip
+   ```
+3. Unzip `runtime.zip` — you get a `runtime` folder
+4. Copy that `runtime` folder into the Portable folder's `resources\` folder, so it becomes `resources\runtime`
+5. The Portable folder is now a full build — run `WinDroid.exe` from the Portable folder. No download happens on first launch.
 
 ### 3. Install from the Setup.exe (Inno Setup)
 1. Download `WinDroid-0.6.18-Portable-Setup.exe` (light, needs the runtime) or `WinDroid-0.6.18-Full-Setup.exe` (includes the runtime)
