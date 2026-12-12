@@ -43,6 +43,7 @@ WinDroid 需要安卓资源包（`runtime.zip`，约 1.46 GB，zstd 瘦身版）
 - 开发者和高级用户要的是 root、ADB 和真正的安卓，不是围墙花园
 
 ## 功能
+- **Rust 编写** —— 原生代码，没有 Electron。启动快，占用小
 - **默认自带 Play 商店** —— 默认就是 Google Play x86_64 系统镜像，不是 AOSP；登录就能像真机一样装应用。实验室里有开关可以切回纯 AOSP
 - **Magisk root** —— 一键 root，自动打补丁（Magisk 应用里点一下 Install → Select and Patch a File 仍需手动）；root 开关可逆
 - **Lawnchair 启动器**（开源，Apache-2.0）—— 在安卓就绪之前就装好并设为默认桌面，不会先落到 Pixel 桌面。Nova 是闭源软件，不会捆绑

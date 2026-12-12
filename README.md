@@ -43,6 +43,7 @@ Run `WinDroid.exe`. The first-run guide walks you through language selection, ru
 - Developers and power users want root, ADB, and real Android, not a walled garden
 
 ## Features
+- **Written in Rust** — native code, no Electron. Starts fast, uses little memory
 - **Google Play Store by default** — the Google Play x86_64 system image is the default, not AOSP; sign in and install apps like on a real phone. A Lab （实验室） switch flips back to plain AOSP
 - **Magisk root** — one-click root with Magisk auto-patch (the Magisk app's Install → Select and Patch a File tap is still manual); the root toggle is reversible
 - **Lawnchair launcher** (open source, Apache-2.0) — installed and set as the default home screen before Android is presented as ready, so you never land on Pixel Launcher first. Nova Launcher is proprietary and is NOT bundled
