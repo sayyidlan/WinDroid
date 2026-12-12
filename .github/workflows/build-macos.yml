@@ -1,0 +1,53 @@
+name: Build macOS
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    name: DroidNest macOS (universal)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Rust (stable, both Mac targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache cargo registry and build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Build and package (arm64 + x86_64 + universal .app)
+        run: |
+          chmod +x scripts/build-macos.sh scripts/package-macos.sh
+          ./scripts/build-macos.sh
+
+      - name: List artifacts
+        run: ls -lh dist/macos/
+
+      - name: Upload macOS packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: DroidNest-macos
+          path: |
+            dist/macos/*.zip
+            dist/macos/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
