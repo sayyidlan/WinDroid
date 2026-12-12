@@ -1,6 +1,23 @@
-# WinDroid
+<div align="center">
+  <img src="assets/logo.svg" alt="WinDroid logo" width="128" height="128">
+  <h1>WinDroid</h1>
+  <p><strong>Windows Subsystem for Android</strong><br>Like WSA — but with Play Store and root.</p>
+  <p>
+    <a href="https://github.com/sayyidlan/WinDroid/releases"><img src="https://img.shields.io/github/v/release/sayyidlan/WinDroid?label=Release&style=flat-square" alt="Release"></a>
+    <a href="https://github.com/sayyidlan/WinDroid/releases"><img src="https://img.shields.io/github/downloads/sayyidlan/WinDroid/total?style=flat-square" alt="Downloads"></a>
+    <img src="https://img.shields.io/badge/Windows-10%20%C2%B7%2011%20%C2%B7%20x64-0078D6?style=flat-square" alt="Windows 10 · 11 · x64">
+    <img src="https://img.shields.io/badge/Android-14-3DDC84?style=flat-square" alt="Android 14">
+    <img src="https://img.shields.io/badge/Rust-native-DEA584?style=flat-square" alt="Rust native">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow?style=flat-square" alt="License: MIT"></a>
+  </p>
+  <p>
+    <a href="https://windroid.us.ci/">Website</a> ·
+    <a href="https://github.com/sayyidlan/WinDroid/releases">Download</a> ·
+    <a href="https://discord.gg/Qmt93kEBf">Discord</a> ·
+    <a href="README.zh-CN.md">简体中文</a>
+  </p>
+</div>
 
-Windows Subsystem for Android — like WSA, but with Play Store and root.
 A single native `WinDroid.exe`, no Electron,
 no webview. UI is egui/eframe with a warm editorial theme （暖阳 light /
 深夜 dark, auto-switching by time of day).
