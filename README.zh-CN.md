@@ -4,7 +4,7 @@
   <p><strong>带 Play 商店和 root 的安卓</strong><br>Windows / Linux / macOS — 像 WSA，但有 Play 商店和 root。</p>
   <p>
     <a href="https://droidnest.us.ci/">官网</a> ·
-    <a href="https://github.com/sayyidlan/DroidNest/releases">下载</a> ·
+    <a href="https://github.com/sayyidlan/WinDroid/releases">下载</a> ·
     <a href="https://discord.gg/Qmt93kEBf">Discord</a>
   </p>
 </div>
@@ -17,11 +17,11 @@ Rust 原生编写，没有 Electron。启动快，占用小。单个可执行文
 
 ## 下载（v1.0.0）
 
-[GitHub Releases](https://github.com/sayyidlan/DroidNest/releases)：
+[GitHub Releases](https://github.com/sayyidlan/WinDroid/releases)：
 
-- Windows：`DroidNest.exe` + `runtime.zip`（约 1.36 GB 安卓运行时）
-- Linux x86_64：`DroidNest-v1.0.0-linux-x86_64.tar.gz`
-- macOS：暂时从源码构建（`scripts/build-macos.sh`，见 `docs-macos-build.md`）
+- Windows：[`DroidNest-win64.zip`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-win64.zip) + `runtime.zip`（约 1.36 GB 安卓运行时）
+- Linux x86_64：[`DroidNest-v1.0.0-linux-x86_64.tar.gz`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-v1.0.0-linux-x86_64.tar.gz)
+- macOS（Apple Silicon + Intel）：[`DroidNest-1.0.0-macos-universal.zip`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-1.0.0-macos-universal.zip)（通用 .app）
 
 ## 安装
 
@@ -39,6 +39,9 @@ Linux：解压后 `./install.sh`（或直接 `./DroidNest`），需要
 `/dev/kvm` 读写权限；首次运行自动下载 Google 官方模拟器 +
 Android 14 Play 镜像。
 
+macOS：解压后把 `DroidNest.app` 拖到应用程序。ad-hoc 签名未公证，
+首次右键「打开」确认；运行时首次启动自动下载。
+
 ## 功能
 
 - **Play 商店默认就有** — 登录就能装应用
@@ -50,8 +53,9 @@ Android 14 Play 镜像。
 - **15 种语言** — 界面、手册、日志、应用名全跟随，含阿拉伯语/维吾尔语/哈萨克语（老字母）从右往左排版
 - **双主题** — 暖阳/深夜，按时间自动切换，设置里可手动
 
-内部标识仍是 `windroid`（数据目录、AVD 名、共享文件夹
-`WinDroidShared`），保证老用户数据不丢。
+改名迁移：数据目录、AVD（`droidnest`，模拟器窗口标题同步）
+和共享文件夹（`DroidNestShared`）首次运行自动原地迁移，
+老用户安卓数据、设置和文件都不丢；改名后第一次开机是冷启动。
 
 ## 许可证
 

@@ -3,8 +3,8 @@
   <h1>DroidNest</h1>
   <p><strong>Android with Play Store and root</strong><br>On Windows, Linux and macOS — like WSA, but with Play Store and root.</p>
   <p>
-    <a href="https://github.com/sayyidlan/DroidNest/releases"><img src="https://img.shields.io/github/v/release/sayyidlan/DroidNest?label=Release&style=flat-square" alt="Release"></a>
-    <a href="https://github.com/sayyidlan/DroidNest/releases"><img src="https://img.shields.io/github/downloads/sayyidlan/DroidNest/total?style=flat-square" alt="Downloads"></a>
+    <a href="https://github.com/sayyidlan/WinDroid/releases"><img src="https://img.shields.io/github/v/release/sayyidlan/WinDroid?label=Release&style=flat-square" alt="Release"></a>
+    <a href="https://github.com/sayyidlan/WinDroid/releases"><img src="https://img.shields.io/github/downloads/sayyidlan/WinDroid/total?style=flat-square" alt="Downloads"></a>
     <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-x64-0078D6?style=flat-square" alt="Windows · Linux · macOS">
     <img src="https://img.shields.io/badge/Android-14-3DDC84?style=flat-square" alt="Android 14">
     <img src="https://img.shields.io/badge/Rust-native-DEA584?style=flat-square" alt="Rust native">
@@ -12,7 +12,7 @@
   </p>
   <p>
     <a href="https://droidnest.us.ci/">Website</a> ·
-    <a href="https://github.com/sayyidlan/DroidNest/releases">Download</a> ·
+    <a href="https://github.com/sayyidlan/WinDroid/releases">Download</a> ·
     <a href="https://discord.gg/Qmt93kEBf">Discord</a>
   </p>
 </div>
@@ -27,13 +27,13 @@ auto-switching by time of day).
 
 ## Download (v1.0.0)
 
-Get it from [GitHub Releases](https://github.com/sayyidlan/DroidNest/releases)
+Get it from [GitHub Releases](https://github.com/sayyidlan/WinDroid/releases)
 (tag `v1.0.0`):
 
-- Windows: `DroidNest.exe` + `runtime.zip` (~1.36 GB Android runtime)
-- Linux x86_64: `DroidNest-v1.0.0-linux-x86_64.tar.gz`
-- macOS: build from source for now (see Build; signing/notarization
-  pending, `docs-macos-build.md`)
+- Windows: [`DroidNest-win64.zip`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-win64.zip) + `runtime.zip` (~1.36 GB Android runtime)
+- Linux x86_64: [`DroidNest-v1.0.0-linux-x86_64.tar.gz`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-v1.0.0-linux-x86_64.tar.gz)
+- macOS (Apple Silicon + Intel): [`DroidNest-1.0.0-macos-universal.zip`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-1.0.0-macos-universal.zip)
+  (universal `.app`; arm64/x86_64 packages also on the release page)
 
 Website: https://droidnest.us.ci/ · Community: https://discord.gg/Qmt93kEBf
 
@@ -65,15 +65,16 @@ run on Linux, so on first launch the app downloads Google's
 official emulator + platform-tools + Android 14 Play system image
 (~1.9 GB, resumable, size-verified) and assembles the same
 `runtime/` folder next to the binary. Settings/Android data:
-`~/.config/windroid`.
+`~/.config/droidnest`.
 
 ### macOS
 
-Build from source (`scripts/build-macos.sh` on a Mac; Apple Silicon
-and Intel both supported, arm64/x86_64 system image respectively).
-Runtime download works the same as Linux. Settings/Android data:
-`~/Library/Application Support/DroidNest`. Unsigned builds need
-right-click → Open on first launch (Gatekeeper).
+Download `DroidNest-1.0.0-macos-universal.zip`, unzip and drag
+`DroidNest.app` to Applications (Apple Silicon and Intel both
+supported). The app is ad-hoc signed, not notarized, so the first
+launch needs right-click → Open (Gatekeeper). Runtime download works
+the same as Linux. Settings/Android data:
+`~/Library/Application Support/DroidNest`.
 
 ## Features
 
@@ -104,9 +105,9 @@ It also works standalone:
   progress in the log panel. No Electron Full build needed.
 - Fallbacks, in order: Electron `settings.json` (`runtime.dir`),
   sibling `DroidNest*` folders' `resources\runtime`,
-  `%APPDATA%\windroid\runtime`.
-- Android data: `%APPDATA%\windroid\avd\windroid.avd` (shared AVD).
-- Own settings: `%APPDATA%\windroid\rust-settings.json` (separate file so
+  `%APPDATA%\DroidNest\runtime`.
+- Android data: `%APPDATA%\DroidNest\avd\droidnest.avd` (shared AVD).
+- Own settings: `%APPDATA%\DroidNest\rust-settings.json` (separate file so
   the two builds never fight).
 
 ## What works (v1.0.0)
@@ -262,11 +263,11 @@ v0.7.4 changes, from Sayyid's real-Windows test of v0.7.3:
   while input methods/services with no launcher entry (Pinyin IME)
   don't become tiles. Real labels come from one
   `dumpsys package packages` dump (zh-CN preferred), cached in
-  `%APPDATA%\windroid\app-labels.json`; log line is now
+  `%APPDATA%\DroidNest\app-labels.json`; log line is now
   「共 N 个应用（含系统应用）」. Tiles are bigger Claude cards with a
   real app icon extracted from the APK on-device (toybox unzip,
   no aapt2, no pulling huge base.apks), cached in
-  `%APPDATA%\windroid\icon-cache`; soft-tinted serif-initial
+  `%APPDATA%\DroidNest\icon-cache`; soft-tinted serif-initial
   placeholder only while extraction runs / as last fallback. The
   pinned first tile is the real default launcher by its real name
   and icon (Lawnchair / Pixel Launcher), detected via the HOME
@@ -343,7 +344,7 @@ v0.7.2 changes, from Sayyid's real-Windows test of v0.7.1:
   really re-runs adb. A 1s heartbeat while running keeps the UI live.
 - **Emulator window no longer steals topmost/focus.** A Win32 sweep
   (raw user32 FFI) clears `WS_EX_TOPMOST` on the "Android Emulator -
-  windroid" / "Extended Controls - windroid" windows every second
+  droidnest" / "Extended Controls - droidnest" windows every second
   while running, and the DroidNest window is brought back to the
   foreground once boot completes. The emulator window itself stays
   visible — it is the Android screen in this version.
@@ -375,7 +376,7 @@ v0.7.2 changes, from Sayyid's real-Windows test of v0.7.1:
 Carried over from v0.7.0/v0.7.1:
 
 - Start/stop the Android runtime with the same emulator arguments as
-  the Electron build (`-avd windroid`, `-no-boot-anim`, crash-report
+  the Electron build (`-avd droidnest`, `-no-boot-anim`, crash-report
   off, zh-CN locale, fast DNS, snapshot rules), ADB auth env
   (`ADB_VENDOR_KEYS` + `ANDROID_SDK_HOME`, host key auto-generated),
   boot wait via `sys.boot_completed`, GPU fallback
@@ -392,7 +393,7 @@ Carried over from v0.7.0/v0.7.1:
 - Kill everything on exit: graceful `adb emu kill`, taskkill the
   process tree, sweep that only kills our own emulator/qemu and our
   exact bundled adb.exe. Closing during boot/stop cancels cleanly.
-- Emulator output captured to `%APPDATA%\windroid\rust-emulator.log`;
+- Emulator output captured to `%APPDATA%\DroidNest\emulator.log`;
   failed boots show the log tail in the log panel.
 
 Note: without per-app window embedding (below), the emulator's own
@@ -446,9 +447,11 @@ ext4 seed, process-ownership rules, Google repository XML).
 - `src/settings.rs` — settings + Electron settings.json reading
 - `assets/` — logo, icon, subset fonts, Cormorant Garamond
 
-Internal identifiers still say `windroid` (data dir, AVD name,
-shared folder `WinDroidShared`) so existing installs
-keep their data; renaming those needs a migration, see release notes.
+Renamed from WinDroid: data dir, AVD (`droidnest`, so the
+emulator window title matches) and shared folder
+(`DroidNestShared`) all migrate in place on first run —
+existing installs keep their Android data, settings and files.
+First boot after the rename is cold (snapshot invalidated).
 
 MIT. Based on the WinDroid project (Electron build, itself a fork of
 ApkStart by RoutineMiku, MIT). Not affiliated with Microsoft or Google.
