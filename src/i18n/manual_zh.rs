@@ -10,7 +10,7 @@ pub static MANUAL: &[(&str, &str)] = &[
     ),
     (
         "2. 安装与首次启动",
-        "WinDroid 本体只有一个 WinDroid.exe（几 MB）。真正干活的是运行时包（约 2.5 GB，里面是模拟器 + Android 14 系统镜像），二选一准备：\n\n\
+        "WinDroid 本体只有一个 WinDroid.exe（几 MB）。真正干活的是运行时包（约 1.35 GB，里面是模拟器 + Android 14 系统镜像），二选一准备：\n\n\
          方式 A（推荐）：第一次打开走引导，选好语言后在「安卓运行时」那一步点「下载运行时」。下载支持断点续传，\
          中途关掉再打开会接着下；下完自动校验完整性、解压、展开系统镜像，全程不用你管。\n\n\
          方式 B：手动把 runtime.zip 或解压好的 runtime 文件夹放到 WinDroid.exe 同一层，再点「重新检测」。\
@@ -28,7 +28,7 @@ pub static MANUAL: &[(&str, &str)] = &[
     ),
     (
         "4. 运行时包：下载、校验与修复",
-        "下载为什么慢：运行时包约 2.5 GB，从 GitHub 下载。界面会显示百分比和速度。网络断了不用怕——已下载的部分保留，\
+        "下载为什么慢：运行时包约 1.35 GB，从 GitHub 下载。界面会显示百分比和速度。网络断了不用怕——已下载的部分保留，\
          再点下载会从断点接着下，不会从头来。\n\n\
          校验：下载完成后 WinDroid 会按官方公布的大小和 SHA-256 校验每一部分，校验不过的文件不会拿去解压，\
          会提示你重新下载。解压后还会检查系统镜像是否完整展开，确认无误才算就绪。不会出现「装了一半开机报错」的情况。\n\n\
@@ -84,7 +84,7 @@ pub static MANUAL: &[(&str, &str)] = &[
         "黑屏/花屏：设置 → 性能与资源 → GPU 渲染，依次试 swangle、software，重启安卓。显卡驱动太旧也会这样，去厂商官网更新驱动。\n\n\
          没声音：先确认 Windows 输出设备没静音，再确认安卓里媒体音量不是 0。WinDroid 音频双向通（扬声器 + 麦克风），\
          应用里录音没声先看安卓的应用权限里麦克风有没有给。\n\n\
-         摄像头：默认是虚拟场景摄像头，应用能打开但画面是测试图案。真机摄像头直通在实验室功能里后续加入。\n\n\
+         摄像头：默认用电脑摄像头（webcam0），在实验室里改。找不到摄像头时自动用模拟摄像头。虚拟场景也在实验室里，但需要房间素材。\n\n\
          联系人进程报错（android.process.acore keeps stopping）：WinDroid 开机后会自动检测并修复，不用手动清数据。",
     ),
     (
@@ -100,5 +100,9 @@ pub static MANUAL: &[(&str, &str)] = &[
          说清三件事：你点了什么、看到了什么、期望什么。\n\n\
          渠道：官网 windroid.us.ci、GitHub 仓库 sayyidlan/WinDroid 的 Issues、Discord 社区（官网页脚有链接）。\
          WinDroid 开源免费、无广告，作者业余时间维护，回复可能慢一点。",
+    ),
+    (
+        "13. Magisk root：全自动，和手动容错",
+        "全自动（正常情况）：启动安卓，打开设置 → 实验室，打开 Magisk root，点一次「用 Magisk 修补」。WinDroid 会自己下载官方 Magisk 应用、装好、并修补 ramdisk —— Magisk 里不用做任何步骤。日志说修补好的 ramdisk 已保存后，重启安卓：root 就生效了，日志还会确认 Magisk 版本。之后实验室开关控制 root 开关；关掉就用原版 ramdisk 开机。\n\n自动修补失败时：WinDroid 会自己切到手动容错并打开 Magisk。它已经把两个文件放进安卓的下载文件夹：/sdcard/Download/boot.img 和 /sdcard/Download/ramdisk.img。在 Magisk 里点「安装」→「选择并修补一个文件」→ 选 boot.img →「开始」。不要选 ramdisk.img：模拟器的 ramdisk 是裸压缩包，不是 boot 镜像，Magisk 会报 Unable to unpack boot image。boot.img 是把同一个 ramdisk 包成 boot 镜像，Magisk 才能修补。Magisk 修补完，WinDroid 会自己从下载文件夹取走 magisk_patched-*.img，提取修补好的 ramdisk 并保存 —— 你只要重启安卓。\n\n还失败？看日志最后几行：没网就是 Magisk 下载失败（联网后重试）；安卓没运行就先启动安卓再点修补。这里不会砖：坏的修补在保存前就会被拒，关掉开关永远用原版开机。\n\n注意：Magisk 提示 reboot（重启）时，不要在安卓里重启。回到 WinDroid 界面，手动停止安卓，再重新启动 —— 这样重启 root 才生效。",
     ),
 ];

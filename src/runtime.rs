@@ -8,6 +8,7 @@
 //! %APPDATA%\windroid\avd\windroid.avd\...   (Android data, shared)
 //! ```
 
+use crate::i18n::{log_fill, log_strings};
 use crate::procutil;
 use crate::settings::{self, Settings};
 use crate::userdata;
@@ -54,6 +55,20 @@ fn is_runtime_dir(dir: &Path) -> bool {
         && find_image(&dir.join("system-images")).is_some()
 }
 
+/// Google-environment preference for image choice, set from Lab
+/// settings before discovery. Process-wide because deploy paths
+/// deep in this module rediscover on their own.
+static GOOGLE_ENV: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_google_env(on: bool) {
+    GOOGLE_ENV.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn google_env() -> bool {
+    GOOGLE_ENV.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Scan `<root>/android-<api>/<tag>/<abi>` for a usable system image.
 /// Prefers the Google Play image (android-34/google_apis_playstore/x86_64),
 /// then any Play image, then anything with an expanded system.img.
@@ -97,10 +112,14 @@ pub fn find_image(sys_root: &Path) -> Option<ImageChoice> {
             }
         }
     }
+    let google = google_env();
     found.sort_by_key(|img| {
-        // Lower is better.
+        // Lower is better. Lab Google-environment switch: on
+        // prefers the Play image, off prefers clean AOSP; if the
+        // preferred kind isn't installed the other still boots
+        // (main.rs logs the fallback).
         let mut score = 0;
-        if !img.play {
+        if img.play != google {
             score += 10;
         }
         if img.api != "34" {
@@ -209,9 +228,9 @@ pub fn unpack_runtime_zip(
     log: &dyn Fn(String),
 ) -> Result<(), String> {
     let file = std::fs::File::open(zip_path)
-        .map_err(|e| format!("打不开 {}：{e}", zip_path.display()))?;
+        .map_err(|e| log_fill(&log_fill(&log_strings().err_open, "what", &zip_path.display().to_string()), "error", &e.to_string()))?;
     let mut archive = zip::ZipArchive::new(std::io::BufReader::new(file))
-        .map_err(|e| format!("runtime.zip 读不了（文件可能损坏）：{e}"))?;
+        .map_err(|e| log_fill(&log_fill(&log_strings().err_corrupt, "what", "runtime.zip"), "error", &e.to_string()))?;
 
     // Find the prefix to strip by locating emulator/emulator.exe.
     let mut total_bytes: u64 = 0;
@@ -219,30 +238,32 @@ pub fn unpack_runtime_zip(
     for i in 0..archive.len() {
         let entry = archive
             .by_index(i)
-            .map_err(|e| format!("读 runtime.zip 目录失败：{e}"))?;
+            .map_err(|e| log_fill(&log_fill(&log_strings().err_read, "what", "runtime.zip"), "error", &e.to_string()))?;
         total_bytes += entry.size();
         names.push(entry.name().map(|n| n.into_owned()).unwrap_or_default());
     }
     let Some(prefix) = zip_prefix(names.iter().map(|s| s.as_str())) else {
-        return Err(
-            "runtime.zip 里没有 emulator\\emulator.exe，这不是运行时包".to_string(),
-        );
+        return Err(log_fill(&log_strings().err_not_package, "what", "runtime.zip"));
     };
 
-    log(format!(
-        "正在解压运行时（共 {:.1} GB，解压到 {}）…",
-        total_bytes as f64 / 1e9,
-        dest.display()
+    log(log_fill(
+        &log_fill(
+            &log_strings().unpacking_runtime,
+            "gb",
+            &format!("{:.1}", total_bytes as f64 / 1e9),
+        ),
+        "path",
+        &dest.display().to_string(),
     ));
     std::fs::create_dir_all(dest)
-        .map_err(|e| format!("建不了 {}：{e}", dest.display()))?;
+        .map_err(|e| log_fill(&log_fill(&log_strings().err_create, "what", &dest.display().to_string()), "error", &e.to_string()))?;
 
     let mut done_bytes: u64 = 0;
     let mut last_pct: u64 = 0;
     for i in 0..archive.len() {
         let mut entry = archive
             .by_index(i)
-            .map_err(|e| format!("读 runtime.zip 条目失败：{e}"))?;
+            .map_err(|e| log_fill(&log_fill(&log_strings().err_read, "what", "runtime.zip"), "error", &e.to_string()))?;
         let name = entry
             .name()
             .map(|n| n.replace('\\', "/"))
@@ -260,22 +281,31 @@ pub fn unpack_runtime_zip(
         let out_path = dest.join(rel);
         if entry.is_dir() {
             std::fs::create_dir_all(&out_path)
-                .map_err(|e| format!("建目录 {} 失败：{e}", out_path.display()))?;
+                .map_err(|e| log_fill(&log_fill(&log_strings().err_create, "what", &out_path.display().to_string()), "error", &e.to_string()))?;
             continue;
         }
         if let Some(parent) = out_path.parent() {
             std::fs::create_dir_all(parent)
-                .map_err(|e| format!("建目录 {} 失败：{e}", parent.display()))?;
+                .map_err(|e| log_fill(&log_fill(&log_strings().err_create, "what", &parent.display().to_string()), "error", &e.to_string()))?;
         }
         let mut out = std::fs::File::create(&out_path)
-            .map_err(|e| format!("写 {} 失败：{e}", out_path.display()))?;
+            .map_err(|e| log_fill(&log_fill(&log_strings().err_write, "what", &out_path.display().to_string()), "error", &e.to_string()))?;
         let declared = entry.size();
         let written = std::io::copy(&mut entry, &mut out)
-            .map_err(|e| format!("解压 {} 失败（文件可能损坏）：{e}", out_path.display()))?;
+            .map_err(|e| log_fill(&log_fill(&log_strings().err_corrupt, "what", &out_path.display().to_string()), "error", &e.to_string()))?;
         if written != declared {
-            return Err(format!(
-                "解压 {} 不完整：{written}/{declared} 字节，runtime.zip 可能损坏，重新下载再试",
-                out_path.display()
+            return Err(log_fill(
+                &log_fill(
+                    &log_fill(
+                        &log_strings().err_unpack_incomplete,
+                        "what",
+                        &out_path.display().to_string(),
+                    ),
+                    "done",
+                    &written.to_string(),
+                ),
+                "size",
+                &declared.to_string(),
             ));
         }
         done_bytes += entry.size();
@@ -283,7 +313,7 @@ pub fn unpack_runtime_zip(
             let pct = done_bytes * 100 / total_bytes;
             if pct >= last_pct + 10 {
                 last_pct = pct;
-                log(format!("解压运行时… {pct}%"));
+                log(log_fill(&log_strings().unpack_progress, "pct", &pct.to_string()));
             }
         }
     }
@@ -294,14 +324,10 @@ pub fn unpack_runtime_zip(
     if dest.join("emulator").join("emulator.exe").is_file()
         && dest.join("platform-tools").join("adb.exe").is_file()
     {
-        log("运行时解压完成".to_string());
+        log(log_strings().unpack_done);
         Ok(())
     } else {
-        Err(
-            "解压完了但运行时不完整（缺 emulator/adb），\
-             runtime.zip 可能不完整，重新下载一份再试"
-                .to_string(),
-        )
+        Err(log_strings().runtime_incomplete)
     }
 }
 
@@ -324,10 +350,9 @@ pub fn has_compressed_images(dir: &Path) -> bool {
             };
             for abi in abis.flatten() {
                 let d = abi.path();
-                if (d.join("system.img.xz").is_file()
+                if d.join("system.img.xz").is_file()
                     || d.join("system.img.zst").is_file()
-                    || d.join("system.img.gz").is_file())
-                    && !d.join("system.img").is_file()
+                    || d.join("system.img.gz").is_file()
                 {
                     return true;
                 }
@@ -373,11 +398,15 @@ pub fn expand_compressed_images(root: &Path, log: &dyn Fn(String)) -> Result<(),
         ] {
             let src = dir.join(compressed);
             let dst = dir.join(plain);
-            if !src.is_file() || dst.is_file() {
+            if !src.is_file() {
                 continue;
             }
+            // Compressed source present = fresh package: expand and
+            // replace any stale expanded image from an older runtime
+            // (rename over dst below; src is deleted on success, so
+            // this never loops).
             let src_mb = src.metadata().map(|m| m.len() / 1_000_000).unwrap_or(0);
-            log(format!("正在展开 {compressed}（{src_mb} MB，第一次启动需要几分钟）…"));
+            log(log_fill(&log_fill(&log_strings().expanding, "name", compressed), "mb", &src_mb.to_string()));
             let tmp = dir.join(format!("{plain}.part"));
             let result = expand_one(&src, &tmp);
             match result {
@@ -388,19 +417,25 @@ pub fn expand_compressed_images(root: &Path, log: &dyn Fn(String)) -> Result<(),
                     // form. A truncated expand must never boot.
                     if let Err(e) = verify_ext4_image(&tmp) {
                         let _ = std::fs::remove_file(&tmp);
-                        return Err(format!(
-                            "展开 {compressed} 后校验失败：{e}（运行时包可能损坏，重新下载再试）"
+                        return Err(log_fill(
+                            &log_fill(&log_strings().err_expand_verify, "what", compressed),
+                            "error",
+                            &e,
                         ));
                     }
                     std::fs::rename(&tmp, &dst).map_err(|e| {
-                        format!("展开 {compressed} 后改名失败：{e}")
+                        log_fill(
+                            &log_fill(&log_strings().err_write, "what", compressed),
+                            "error",
+                            &e.to_string(),
+                        )
                     })?;
                     let _ = std::fs::remove_file(&src);
-                    log(format!("{plain} 展开完成"));
+                    log(log_fill(&log_strings().expand_done, "name", plain));
                 }
                 Err(e) => {
                     let _ = std::fs::remove_file(&tmp);
-                    return Err(format!("展开 {compressed} 失败：{e}"));
+                    return Err(log_fill(&log_fill(&log_strings().err_failed, "what", compressed), "error", &e));
                 }
             }
         }
@@ -438,11 +473,35 @@ fn expand_one(src: &Path, dst: &Path) -> Result<(), String> {
 /// a runtime.zip not yet unpacked, or compressed system images not
 /// yet expanded. Checked before discover() so the same-folder layout
 /// wins over any Electron install.
+/// Identity of a runtime.zip: exact size + mtime. Recorded in
+/// `runtime\.windroid-zip` after unpacking so a NEW package placed
+/// next to the exe is recognized and deployed over an existing
+/// runtime folder, while the same zip never re-deploys in a loop.
+fn zip_identity(zip: &Path) -> Option<String> {
+    let m = zip.metadata().ok()?;
+    let mtime = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some(format!("{}:{}", m.len(), mtime))
+}
+
+fn zip_already_deployed(zip: &Path, dest: &Path) -> bool {
+    match (zip_identity(zip), std::fs::read_to_string(dest.join(".windroid-zip"))) {
+        (Some(id), Ok(saved)) => saved.trim() == id,
+        _ => false,
+    }
+}
+
 pub fn needs_deploy() -> bool {
     let exe_dir = procutil::exe_dir();
     let dest = exe_dir.join("runtime");
-    if same_folder_zip().is_some() && !is_runtime_dir(&dest) {
-        return true;
+    if let Some(zip) = same_folder_zip() {
+        if !is_runtime_dir(&dest) || !zip_already_deployed(&zip, &dest) {
+            return true;
+        }
     }
     has_compressed_images(&dest)
         || has_compressed_images(&exe_dir.join("resources").join("runtime"))
@@ -453,9 +512,18 @@ pub fn needs_deploy() -> bool {
 pub fn deploy_same_folder(log: &dyn Fn(String)) -> Result<Runtime, String> {
     let exe_dir = procutil::exe_dir();
     let dest = exe_dir.join("runtime");
-    if !is_runtime_dir(&dest) {
-        if let Some(zip) = same_folder_zip() {
+    if let Some(zip) = same_folder_zip() {
+        if !is_runtime_dir(&dest) || !zip_already_deployed(&zip, &dest) {
+            let size = zip.metadata().map(|m| m.len()).unwrap_or(0);
+            log(format!(
+                "runtime.zip: {} ({:.2} GB)",
+                zip.display(),
+                size as f64 / 1e9
+            ));
             unpack_runtime_zip(&zip, &dest, log)?;
+            if let Some(id) = zip_identity(&zip) {
+                let _ = std::fs::write(dest.join(".windroid-zip"), id);
+            }
         }
     }
     for cand in [dest, exe_dir.join("resources").join("runtime")] {
@@ -463,9 +531,7 @@ pub fn deploy_same_folder(log: &dyn Fn(String)) -> Result<Runtime, String> {
             expand_compressed_images(&cand, log)?;
         }
     }
-    discover().ok_or_else(|| {
-        "运行时部署后仍不可用（缺系统镜像？），runtime.zip 可能不完整".to_string()
-    })
+    discover().ok_or_else(|| log_strings().runtime_unusable)
 }
 
 /// Prefix to strip from zip entry names so `emulator/emulator.exe`
@@ -497,22 +563,76 @@ pub fn host_key_dir() -> Option<PathBuf> {
 /// so the emulator can bake the public key into the guest on cold boot and
 /// the user never sees an unreachable "Allow USB debugging?" dialog.
 pub fn ensure_host_adb_key(adb_exe: &Path) -> Result<PathBuf, String> {
-    let key_dir = host_key_dir().ok_or("找不到用户主目录")?;
+    let key_dir = host_key_dir().ok_or_else(|| log_strings().err_no_home)?;
+    let priv_key = key_dir.join("adbkey");
     let pub_key = key_dir.join("adbkey.pub");
-    if pub_key.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+    let nonempty = |p: &Path| p.metadata().map(|m| m.len() > 0).unwrap_or(false);
+    if nonempty(&priv_key) && nonempty(&pub_key) {
         return Ok(key_dir);
     }
     let _ = std::fs::create_dir_all(&key_dir);
+    // Private key present but public half missing/empty: derive the
+    // public key from the private one (`adb pubkey`) instead of
+    // keygen-ing a NEW pair — a new pair would not match the key
+    // already authorized in the guest's adb_keys and the manual
+    // "Allow USB debugging" dialog would come back.
+    if nonempty(&priv_key) && !nonempty(&pub_key) {
+        let mut cmd = procutil::hidden_command(adb_exe);
+        cmd.arg("pubkey").arg(&priv_key);
+        if let Ok(out) = procutil::run_capture(&mut cmd) {
+            let text = procutil::output_text(&out);
+            let text = text.trim();
+            if out.status.success() && text.len() > 100 {
+                let _ = std::fs::write(&pub_key, format!("{text}\n"));
+                if nonempty(&pub_key) {
+                    return Ok(key_dir);
+                }
+            }
+        }
+    }
+    // No usable pair (fresh machine, or private half lost — a lone
+    // .pub cannot authenticate, so it must not survive either):
+    // generate a fresh pair. The snapshot fingerprint includes the
+    // public key hash, so a changed key forces one cold boot that
+    // bakes the new key into the guest.
+    let _ = std::fs::remove_file(&pub_key);
+    let _ = std::fs::remove_file(&priv_key);
     let mut cmd = procutil::hidden_command(adb_exe);
-    cmd.arg("keygen").arg(key_dir.join("adbkey"));
-    let out = procutil::run_capture(&mut cmd).map_err(|e| format!("adb keygen 失败：{e}"))?;
-    if pub_key.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+    cmd.arg("keygen").arg(&priv_key);
+    let out = procutil::run_capture(&mut cmd).map_err(|e| {
+        log_fill(
+            &log_fill(&log_strings().err_failed, "what", "adb keygen"),
+            "error",
+            &e.to_string(),
+        )
+    })?;
+    if nonempty(&priv_key) && nonempty(&pub_key) {
         Ok(key_dir)
     } else {
-        Err(format!(
-            "adb keygen 没生成公钥：{}",
-            procutil::output_text(&out)
+        Err(log_fill(
+            &log_fill(&log_strings().err_failed, "what", "adb keygen"),
+            "error",
+            &procutil::output_text(&out),
         ))
+    }
+}
+
+/// Short hash of the host adb public key, for the snapshot
+/// fingerprint: if the key ever changes, the quickboot snapshot
+/// (which restores the old adbd authorization state and never
+/// re-bakes the key) must be invalidated so the next boot is cold
+/// and the new key is baked into the guest — no manual tap.
+pub fn host_pubkey_fingerprint() -> String {
+    use sha2::{Digest, Sha256};
+    let Some(dir) = host_key_dir() else {
+        return "nokey".to_string();
+    };
+    match std::fs::read(dir.join("adbkey.pub")) {
+        Ok(bytes) if !bytes.is_empty() => {
+            let digest = Sha256::digest(&bytes);
+            digest[..8].iter().map(|b| format!("{b:02x}")).collect()
+        }
+        _ => "nokey".to_string(),
     }
 }
 
@@ -527,7 +647,7 @@ pub struct AvdPrepared {
 /// and make sure the userdata partition is a real ext4.
 pub fn ensure_avd(rt: &Runtime, s: &Settings, gpu: &str) -> Result<AvdPrepared, String> {
     let avd_dir = rt.avd_dir();
-    std::fs::create_dir_all(&avd_dir).map_err(|e| format!("建 AVD 目录失败：{e}"))?;
+    std::fs::create_dir_all(&avd_dir).map_err(|e| log_fill(&log_fill(&log_strings().err_create, "what", &avd_dir.display().to_string()), "error", &e.to_string()))?;
     clear_locks(&avd_dir);
 
     let (w, h, dpi) = s.screen();
@@ -540,7 +660,7 @@ pub fn ensure_avd(rt: &Runtime, s: &Settings, gpu: &str) -> Result<AvdPrepared, 
         img.api
     );
     std::fs::write(rt.avd_home.join(format!("{AVD_NAME}.ini")), ini)
-        .map_err(|e| format!("写 AVD ini 失败：{e}"))?;
+        .map_err(|e| log_fill(&log_fill(&log_strings().err_write, "what", "AVD ini"), "error", &e.to_string()))?;
 
     // Image identity changed -> wipe. Compare tag + image identity, not the
     // absolute path, so moving the runtime folder doesn't nuke user data.
@@ -564,8 +684,22 @@ pub fn ensure_avd(rt: &Runtime, s: &Settings, gpu: &str) -> Result<AvdPrepared, 
     // Config fingerprint: resolution/GPU/image changes invalidate the
     // quickboot snapshot (it restores whole-machine memory state).
     // Own file name so we don't fight the Electron build's snapshot.key.
+    let magisk_id = if s.magisk && crate::lab::patched_ramdisk_ready(rt) {
+        let p = crate::lab::patched_ramdisk_path(rt);
+        let m = p.metadata().ok();
+        format!(
+            "on:{}:{}",
+            m.as_ref().map(|m| m.len()).unwrap_or(0),
+            m.and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0)
+        )
+    } else {
+        "off".to_string()
+    };
     let fingerprint = format!(
-        "{}|{}x{}@{}|gpu:{}|mem:{}|cores:{}|data:{}",
+        "{}|{}x{}@{}|gpu:{}|mem:{}|cores:{}|data:{}|adbkey:{}|magisk:{}|mic:{}|audio:{}|cam:{}|vulkan:{}",
         image_identity(&want_img),
         w,
         h,
@@ -573,7 +707,20 @@ pub fn ensure_avd(rt: &Runtime, s: &Settings, gpu: &str) -> Result<AvdPrepared, 
         gpu,
         s.memory_mb,
         s.cores,
-        s.data_mb
+        s.data_mb,
+        host_pubkey_fingerprint(),
+        magisk_id,
+        s.mic_input,
+        s.audio_output,
+        // Back AND front: front emulated -> webcam0 must
+        // invalidate the snapshot, not just back changes.
+        format!(
+            "{}:{}:{}",
+            s.camera_mode,
+            camera_modes(rt, s).0,
+            camera_modes(rt, s).1
+        ),
+        s.vulkan
     );
     let key_file = avd_dir.join("rust-snapshot.key");
     let prev_key = std::fs::read_to_string(&key_file)
@@ -604,6 +751,7 @@ pub fn ensure_avd(rt: &Runtime, s: &Settings, gpu: &str) -> Result<AvdPrepared, 
         other => other,
     };
     let tag_display = if img.play { "Google Play" } else { "AOSP" };
+    let (cam_back, cam_front) = camera_modes(rt, s);
     let cfg = [
         format!("AvdId={AVD_NAME}"),
         "avd.ini.displayname=WinDroid".to_string(),
@@ -630,18 +778,20 @@ pub fn ensure_avd(rt: &Runtime, s: &Settings, gpu: &str) -> Result<AvdPrepared, 
         "ShowDeviceFrame=no".to_string(),
         format!("PlayStore.enabled={}", img.play),
         "hw.sdCard=no".to_string(),
-        "hw.audioInput=yes".to_string(),
-        "hw.audioOutput=yes".to_string(),
-        // Camera on by default (virtual scene back / emulated front).
-        "hw.camera.back=virtualscene".to_string(),
-        "hw.camera.front=emulated".to_string(),
+        // Lab audio switches (Electron build used the same keys).
+        format!("hw.audioInput={}", if s.mic_input { "yes" } else { "no" }),
+        format!("hw.audioOutput={}", if s.audio_output { "yes" } else { "no" }),
+        // Lab camera mode: virtual scene / host webcam /
+        // emulated / off (see camera_modes).
+        format!("hw.camera.back={cam_back}"),
+        format!("hw.camera.front={cam_front}"),
         "hw.gps=no".to_string(),
         // Orientation sensor off, or Android auto-rotates portrait content.
         "hw.sensors.orientation=no".to_string(),
     ]
     .join("\n")
         + "\n";
-    std::fs::write(&cfg_path, cfg).map_err(|e| format!("写 config.ini 失败：{e}"))?;
+    std::fs::write(&cfg_path, cfg).map_err(|e| log_fill(&log_fill(&log_strings().err_write, "what", "config.ini"), "error", &e.to_string()))?;
 
     ensure_data_partition(rt, &avd_dir, s.data_mb)?;
 
@@ -654,6 +804,114 @@ pub fn ensure_avd(rt: &Runtime, s: &Settings, gpu: &str) -> Result<AvdPrepared, 
     Ok(AvdPrepared {
         wipe_pending,
         has_snapshot,
+    })
+}
+
+/// Effective (back, front) camera sources for the Lab mode.
+/// Virtual scene needs its room model/textures in
+/// emulator/resources — the slim runtime once shipped without
+/// them and the camera showed huge green blocks, so a missing
+/// asset falls back to the emulated camera instead of garbage.
+/// webcam0 with no host camera present makes the emulator fall
+/// back to the virtual scene on its own (green blocks again),
+/// so probe `-webcam-list` first and use emulated when absent.
+pub fn camera_modes(rt: &Runtime, s: &Settings) -> (&'static str, &'static str) {
+    camera_modes_with(rt, s, host_webcam_available(rt))
+}
+
+pub fn camera_modes_with(
+    rt: &Runtime,
+    s: &Settings,
+    webcam_available: bool,
+) -> (&'static str, &'static str) {
+    match s.camera_mode {
+        // Host webcam feeds BOTH cameras: the stock camera app
+        // often opens on the front camera, and an emulated front
+        // showed the cartoon scene even with webcam0 on the back
+        // (Sayyid's green-blocks screenshot, log said webcam0).
+        1 if webcam_available => ("webcam0", "webcam0"),
+        1 => ("emulated", "emulated"),
+        2 => ("emulated", "emulated"),
+        3 => ("none", "none"),
+        _ => {
+            let assets = rt
+                .root
+                .join("emulator")
+                .join("resources")
+                .join("Toren1BD.obj");
+            if assets.is_file() {
+                ("virtualscene", "emulated")
+            } else {
+                ("emulated", "emulated")
+            }
+        }
+    }
+}
+
+/// Does the emulator see a host webcam0? Cached 30s: camera_modes
+/// is called for fingerprint + config + launch args every boot.
+pub fn host_webcam_available(rt: &Runtime) -> bool {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static CACHE: Mutex<Option<(Instant, PathBuf, bool)>> = Mutex::new(None);
+    if let Ok(cache) = CACHE.lock() {
+        if let Some((at, root, ok)) = &*cache {
+            if *root == rt.root && at.elapsed() < Duration::from_secs(30) {
+                return *ok;
+            }
+        }
+    }
+    let ok = probe_webcam_list(rt);
+    if let Ok(mut cache) = CACHE.lock() {
+        *cache = Some((Instant::now(), rt.root.clone(), ok));
+    }
+    ok
+}
+
+fn probe_webcam_list(rt: &Runtime) -> bool {
+    if !rt.emulator_exe.is_file() {
+        return false;
+    }
+    let mut cmd = procutil::hidden_command(&rt.emulator_exe);
+    cmd.arg("-webcam-list")
+        .env("ANDROID_SDK_ROOT", &rt.root)
+        .env("ANDROID_HOME", &rt.root)
+        .env("ANDROID_AVD_HOME", &rt.avd_home)
+        .env("ANDROID_EMULATOR_HOME", &rt.avd_home);
+    if let Some(dir) = rt.emulator_exe.parent() {
+        cmd.current_dir(dir);
+    }
+    match procutil::run_capture(&mut cmd) {
+        Ok(out) => {
+            let text = procutil::output_text(&out);
+            let ok = parse_webcam_list(&text);
+            crate::applog::append(&format!(
+                "webcam probe: available={ok} output={:?}",
+                text.chars().take(300).collect::<String>()
+            ));
+            ok
+        }
+        Err(e) => {
+            crate::applog::append(&format!("webcam probe failed: {e}"));
+            false
+        }
+    }
+}
+
+pub fn parse_webcam_list(text: &str) -> bool {
+    // Real `emulator -webcam-list` output (Windows):
+    //   List of web cameras connected to the computer:
+    //    Camera 'webcam0' is connected to device 'Integrated Camera' on channel 0 using pixel format 'YUY2'
+    // Older builds print a bare " webcam0   <name>" table instead.
+    // The first version of this parser only accepted the table
+    // form, so the probe always said "no webcam", the camera
+    // silently fell back to the emulated cartoon scene (green
+    // blocks) and switching to 电脑摄像头 never took effect.
+    text.lines().any(|l| {
+        let l = l.trim();
+        l.starts_with("webcam0")
+            || l.contains("'webcam0'")
+            || l.contains("\"webcam0\"")
     })
 }
 
@@ -720,7 +978,7 @@ fn ensure_data_partition(rt: &Runtime, avd_dir: &Path, data_mb: u32) -> Result<(
     let _ = std::fs::remove_file(&img);
     let _ = std::fs::remove_file(avd_dir.join("userdata-qemu.img.qcow2"));
     std::fs::write(&img, userdata::build_empty_ext4(64, false))
-        .map_err(|e| format!("写 userdata 种子失败：{e}"))?;
+        .map_err(|e| log_fill(&log_fill(&log_strings().err_write, "what", "userdata"), "error", &e.to_string()))?;
     let grow = (|| -> Result<(), String> {
         qemu_img_resize(rt, &img, want_bytes)?;
         resize2fs(rt, &img)
@@ -744,11 +1002,11 @@ fn qemu_img_resize(rt: &Runtime, img: &Path, want_bytes: u64) -> Result<(), Stri
         .arg(img)
         .arg(want_bytes.to_string())
         .current_dir(exe.parent().unwrap_or(Path::new(".")));
-    let out = procutil::run_capture(&mut cmd).map_err(|e| format!("qemu-img 启动失败：{e}"))?;
+    let out = procutil::run_capture(&mut cmd).map_err(|e| log_fill(&log_fill(&log_strings().err_failed, "what", "qemu-img"), "error", &e.to_string()))?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("qemu-img resize 失败：{}", procutil::output_text(&out)))
+        Err(log_fill(&log_fill(&log_strings().err_failed, "what", "qemu-img resize"), "error", &procutil::output_text(&out)))
     }
 }
 
@@ -761,15 +1019,15 @@ fn resize2fs(rt: &Runtime, img: &Path) -> Result<(), String> {
         .unwrap_or_default();
     let exe = bin.join("resize2fs.exe");
     if !exe.is_file() {
-        return Err("模拟器自带的 resize2fs.exe 不存在".to_string());
+        return Err(log_fill(&log_strings().err_missing_tool, "what", "resize2fs.exe"));
     }
     let mut cmd = procutil::hidden_command(&exe);
     cmd.arg(img).current_dir(&bin);
-    let out = procutil::run_capture(&mut cmd).map_err(|e| format!("resize2fs 启动失败：{e}"))?;
+    let out = procutil::run_capture(&mut cmd).map_err(|e| log_fill(&log_fill(&log_strings().err_failed, "what", "resize2fs"), "error", &e.to_string()))?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("resize2fs 失败：{}", procutil::output_text(&out)))
+        Err(log_fill(&log_fill(&log_strings().err_failed, "what", "resize2fs"), "error", &procutil::output_text(&out)))
     }
 }
 
@@ -824,27 +1082,49 @@ mod tests {
     }
 }
 
-/// Verify an expanded system/vendor/userdata image is a real ext4
-/// filesystem: superblock magic 0xEF53 at byte offset 1080. This
-/// is structural verification, not a guessed size threshold — a
-/// truncated or corrupt expand fails here instead of at boot
-/// ("No initial system image" was the v0.6.13 lesson).
+/// Verify an expanded system/vendor/userdata image is a real disk /
+/// filesystem image. The shipped system.img is NOT a bare ext4: it is
+/// a GPT disk image ("EFI PART" at 512) with AVB vbmeta at 1 MiB and
+/// a super partition inside (verified against the real package,
+/// expanded SHA256 4c023187...). vendor/userdata are bare ext4.
+/// Accept every format Android emulator images actually use:
+/// GPT, AVB, ext4 (0xEF53 @1080), EROFS (0xE0F5E1E2 @1024),
+/// F2FS (0xF2F52010 @1024), Android sparse (0xED26FF3A @0).
+/// Structural check only — never a guessed size threshold, and
+/// never reject a verified-good image for not being bare ext4.
 pub fn verify_ext4_image(path: &Path) -> Result<(), String> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path)
-        .map_err(|e| format!("打不开 {}：{e}", path.display()))?;
+        .map_err(|e| log_fill(&log_fill(&log_strings().err_open, "what", &path.display().to_string()), "error", &e.to_string()))?;
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
     if len < 2048 {
-        return Err(format!("{} 太小（{len} 字节），不是完整镜像", path.display()));
+        return Err(log_fill(&log_fill(&log_strings().err_too_small, "what", &path.display().to_string()), "size", &len.to_string()));
     }
-    f.seek(SeekFrom::Start(1080))
-        .map_err(|e| e.to_string())?;
-    let mut magic = [0u8; 2];
-    f.read_exact(&mut magic).map_err(|e| e.to_string())?;
-    if magic != [0x53, 0xEF] {
-        return Err(format!(
-            "{} 不是有效的 ext4 镜像（魔数对不上）",
-            path.display()
+    let mut head = vec![0u8; 8192.min(len as usize)];
+    f.read_exact(&mut head).map_err(|e| e.to_string())?;
+    let at = |off: usize, magic: &[u8]| {
+        head.len() >= off + magic.len() && &head[off..off + magic.len()] == magic
+    };
+    let mut ok = at(512, b"EFI PART")            // GPT disk (real system.img)
+        || at(1080, &[0x53, 0xEF])               // ext4
+        || at(1024, &[0xE2, 0xE1, 0xF5, 0xE0])   // EROFS
+        || at(1024, &[0x10, 0x20, 0xF5, 0xF2])   // F2FS
+        || at(0, &[0x3A, 0xFF, 0x26, 0xED]);     // Android sparse
+    if !ok && len > 1024 * 1024 + 4 {
+        // AVB vbmeta header at 1 MiB (also inside the GPT image).
+        let mut magic = [0u8; 4];
+        if f.seek(SeekFrom::Start(1024 * 1024)).is_ok()
+            && f.read_exact(&mut magic).is_ok()
+            && &magic == b"AVB0"
+        {
+            ok = true;
+        }
+    }
+    if !ok {
+        return Err(log_fill(
+            &log_strings().err_bad_image,
+            "what",
+            &path.display().to_string(),
         ));
     }
     Ok(())
@@ -879,9 +1159,7 @@ pub fn runtime_state() -> RuntimeState {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.starts_with("runtime.zip") && name.ends_with(".part") {
-                return RuntimeState::Partial(
-                    "上次运行时下载没下完，可以断点续传".to_string(),
-                );
+                return RuntimeState::Partial(log_strings().download_resume);
             }
         }
     }
@@ -894,9 +1172,7 @@ pub fn runtime_state() -> RuntimeState {
         if cand.join("emulator").join("emulator.exe").is_file()
             && find_image(&cand.join("system-images")).is_none()
         {
-            return RuntimeState::Partial(
-                "运行时文件夹不完整（缺系统镜像），重新下载可以修复".to_string(),
-            );
+            return RuntimeState::Partial(log_strings().runtime_folder_incomplete);
         }
     }
     RuntimeState::Missing
@@ -926,10 +1202,14 @@ pub fn download_and_deploy(
     };
     let total_size: u64 = parts.iter().map(|p| p.size).sum();
     if total_size > 0 {
-        log(format!(
-            "运行时包共 {:.2} GB（{} 个部分），开始下载…",
-            total_size as f64 / 1e9,
-            parts.len()
+        log(log_fill(
+            &log_fill(
+                &log_strings().parts_start,
+                "gb",
+                &format!("{:.2}", total_size as f64 / 1e9),
+            ),
+            "count",
+            &parts.len().to_string(),
         ));
     }
     // Download each part next to the exe (resumable, verified).
@@ -950,7 +1230,7 @@ pub fn download_and_deploy(
                 None => true,
             };
             if ok {
-                log(format!("{} 已下载且校验通过，跳过", part.name));
+                log(log_fill(&log_strings().part_skip, "name", &part.name));
                 part_paths.push(dest);
                 base_done += part.size;
                 continue;
@@ -977,42 +1257,40 @@ pub fn download_and_deploy(
     }
     // Join split parts into runtime.zip, verifying total size.
     if part_paths.len() > 1 || part_paths[0] != zip_path {
-        log("下载校验通过，正在合并运行时包…".to_string());
+        log(log_strings().merging);
         let tmp_zip = exe_dir.join("runtime.zip.joining");
         {
             let mut out = std::fs::File::create(&tmp_zip)
-                .map_err(|e| format!("建合并文件失败：{e}"))?;
+                .map_err(|e| log_fill(&log_fill(&log_strings().err_create, "what", &tmp_zip.display().to_string()), "error", &e.to_string()))?;
             let mut joined: u64 = 0;
             for p in &part_paths {
                 let mut f = std::fs::File::open(p)
-                    .map_err(|e| format!("打开 {} 失败：{e}", p.display()))?;
+                    .map_err(|e| log_fill(&log_fill(&log_strings().err_open, "what", &p.display().to_string()), "error", &e.to_string()))?;
                 joined += std::io::copy(&mut f, &mut out)
-                    .map_err(|e| format!("合并运行时包失败：{e}"))?;
+                    .map_err(|e| log_fill(&log_fill(&log_strings().err_write, "what", "runtime.zip"), "error", &e.to_string()))?;
             }
             use std::io::Write;
             out.flush().ok();
             if total_size > 0 && joined != total_size {
                 let _ = std::fs::remove_file(&tmp_zip);
-                return Err(format!(
-                    "合并后大小对不上：{joined}/{total_size} 字节，请重新下载"
-                ));
+                return Err(log_strings().err_size_mismatch);
             }
         }
         let _ = std::fs::remove_file(&zip_path);
         std::fs::rename(&tmp_zip, &zip_path)
-            .map_err(|e| format!("保存运行时包失败：{e}"))?;
+            .map_err(|e| log_fill(&log_fill(&log_strings().err_write, "what", &zip_path.display().to_string()), "error", &e.to_string()))?;
     }
     // Archive integrity: must open as zip and contain the emulator
     // before we unpack a single file.
     verify_archive(&zip_path)?;
     let rt = deploy_same_folder(log)?;
     // Deploy verified end-to-end (discover found a usable image):
-    // reclaim the ~2.5 GB of package files.
+    // reclaim the ~1.35 GB of package files.
     for p in &part_paths {
         let _ = std::fs::remove_file(p);
     }
     let _ = std::fs::remove_file(&zip_path);
-    log("运行时部署完成，安装包已清理".to_string());
+    log(log_strings().deploy_done);
     Ok(rt)
 }
 
@@ -1020,20 +1298,18 @@ pub fn download_and_deploy(
 /// emulator/emulator.exe) before unpacking.
 pub fn verify_archive(zip_path: &Path) -> Result<(), String> {
     let file = std::fs::File::open(zip_path)
-        .map_err(|e| format!("打不开 {}：{e}", zip_path.display()))?;
+        .map_err(|e| log_fill(&log_fill(&log_strings().err_open, "what", &zip_path.display().to_string()), "error", &e.to_string()))?;
     let mut archive = zip::ZipArchive::new(std::io::BufReader::new(file))
-        .map_err(|e| format!("runtime.zip 损坏（打不开）：{e}，请重新下载"))?;
+        .map_err(|e| log_fill(&log_fill(&log_strings().err_corrupt, "what", "runtime.zip"), "error", &e.to_string()))?;
     let mut names = Vec::new();
     for i in 0..archive.len() {
         let entry = archive
             .by_index(i)
-            .map_err(|e| format!("runtime.zip 目录损坏：{e}，请重新下载"))?;
+            .map_err(|e| log_fill(&log_fill(&log_strings().err_corrupt, "what", "runtime.zip"), "error", &e.to_string()))?;
         names.push(entry.name().map(|n| n.into_owned()).unwrap_or_default());
     }
     if zip_prefix(names.iter().map(|s| s.as_str())).is_none() {
-        return Err(
-            "下载的文件里没有 emulator\\emulator.exe，这不是运行时包".to_string(),
-        );
+        return Err(log_fill(&log_strings().err_not_package, "what", "runtime.zip"));
     }
     Ok(())
 }
@@ -1041,6 +1317,61 @@ pub fn verify_archive(zip_path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod verify_tests {
     use super::*;
+
+    #[test]
+    fn camera_modes_and_missing_assets_fallback() {
+        let dir = std::env::temp_dir().join("windroid-camera-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let rt = Runtime {
+            root: dir.clone(),
+            emulator_exe: dir.join("emulator.exe"),
+            adb_exe: dir.join("adb.exe"),
+            sys_img_root: dir.clone(),
+            image: ImageChoice {
+                api: "android-34".into(),
+                tag: "google_apis_playstore".into(),
+                play: true,
+                abi: "x86_64".into(),
+                dir: dir.clone(),
+            },
+            avd_home: dir.clone(),
+        };
+        let mut s = Settings::default();
+        // Default is host webcam; no webcam present (fake runtime)
+        // must fall back to emulated, never virtual scene.
+        assert_eq!(s.camera_mode, 1);
+        assert_eq!(camera_modes(&rt, &s), ("emulated", "emulated"));
+        // Webcam feeds front too: camera app may open on front.
+        assert_eq!(
+            camera_modes_with(&rt, &s, true),
+            ("webcam0", "webcam0")
+        );
+        s.camera_mode = 0;
+        // No scene assets: virtual scene would render green
+        // blocks, must fall back to emulated.
+        assert_eq!(camera_modes(&rt, &s), ("emulated", "emulated"));
+        let res = dir.join("emulator").join("resources");
+        std::fs::create_dir_all(&res).unwrap();
+        std::fs::write(res.join("Toren1BD.obj"), b"obj").unwrap();
+        assert_eq!(camera_modes(&rt, &s), ("virtualscene", "emulated"));
+        s.camera_mode = 1;
+        assert_eq!(camera_modes_with(&rt, &s, true), ("webcam0", "webcam0"));
+        assert!(parse_webcam_list(
+            "List of web cameras connected to the computer:\n webcam0       Integrated Camera"
+        ));
+        assert!(!parse_webcam_list("No web cameras found"));
+        // Real Windows output format (the one that broke us).
+        assert!(parse_webcam_list(
+            "List of web cameras connected to the computer:\n Camera 'webcam0' is connected to device 'Integrated Camera' on channel 0 using pixel format 'YUY2'"
+        ));
+        assert!(!parse_webcam_list(
+            "List of web cameras connected to the computer:"
+        ));
+        s.camera_mode = 3;
+        assert_eq!(camera_modes(&rt, &s), ("none", "none"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn ext4_magic_check() {
@@ -1052,6 +1383,13 @@ mod verify_tests {
         data[1081] = 0xEF;
         std::fs::write(&good, &data).unwrap();
         assert!(verify_ext4_image(&good).is_ok());
+        // Real shipped system.img: GPT disk image, EFI PART @512,
+        // no ext4 magic at 1080 — must be accepted.
+        let gpt = dir.join("gpt.img");
+        let mut data = vec![0u8; 8192];
+        data[512..520].copy_from_slice(b"EFI PART");
+        std::fs::write(&gpt, &data).unwrap();
+        assert!(verify_ext4_image(&gpt).is_ok());
         let bad = dir.join("bad.img");
         std::fs::write(&bad, vec![0u8; 4096]).unwrap();
         assert!(verify_ext4_image(&bad).is_err());

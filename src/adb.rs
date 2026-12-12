@@ -2,17 +2,89 @@
 //! Every call pins ANDROID_ADB_SERVER_PORT to our dedicated port and
 //! ADB_VENDOR_KEYS to the host key dir, matching the Electron build.
 
+use crate::i18n::{known_app_label, locale_candidates, log_fill, log_strings, Lang};
 use crate::procutil;
 use crate::runtime::{host_key_dir, Runtime, ADB_SERVER_PORT};
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-/// One launchable app (system or third-party) with its real label.
-#[derive(Debug, Clone)]
+/// One launchable app (system or third-party) with its real
+/// device labels, keyed by locale tag ("" = default label).
+/// The tile name is computed per UI language in `display_label`
+/// so switching language renames tiles immediately.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AppInfo {
     pub package: String,
+    /// Default device label (fallback / logging).
     pub label: String,
+    /// All device labels by locale: "" default, "de", "zh-CN", …
+    pub labels: std::collections::HashMap<String, String>,
+}
+
+impl AppInfo {
+    /// Tile name in the current UI language: curated known-app
+    /// name first, then the device label for this locale, then
+    /// the default device label (third-party apps keep their
+    /// real name), then a capitalized package segment.
+    pub fn display_label(&self, lang: Lang) -> String {
+        if let Some(known) = known_app_label(&self.package, lang) {
+            return known.to_string();
+        }
+        for cand in locale_candidates(lang) {
+            if let Some(l) = self.labels.get(*cand) {
+                if usable_label(l) {
+                    return l.clone();
+                }
+            }
+            // dumpsys may report a region variant we didn't list
+            // (de-AT, pt-AO…): any label for the same language.
+            let prefix = format!("{cand}-");
+            let mut variants: Vec<(&String, &String)> = self
+                .labels
+                .iter()
+                .filter(|(k, v)| k.starts_with(&prefix) && usable_label(v))
+                .collect();
+            variants.sort_by(|a, b| a.0.cmp(b.0));
+            if let Some((_, l)) = variants.first() {
+                return (*l).clone();
+            }
+        }
+        if usable_label(&self.label) {
+            return self.label.clone();
+        }
+        fallback_label(&self.package, lang)
+    }
+
+    /// Search matches the visible name, the real device name and
+    /// the package id.
+    pub fn matches_search(&self, lang: Lang, needle_lower: &str) -> bool {
+        self.display_label(lang).to_lowercase().contains(needle_lower)
+            || self.label.to_lowercase().contains(needle_lower)
+            || self.package.to_lowercase().contains(needle_lower)
+    }
+}
+
+fn usable_label(l: &str) -> bool {
+    !l.trim().is_empty() && !l.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Default label from a locale map: "" first, then English,
+/// then any locale (sorted for determinism).
+fn default_label(labels: &std::collections::HashMap<String, String>) -> Option<String> {
+    for key in ["", "en", "en-US"] {
+        if let Some(l) = labels.get(key) {
+            if usable_label(l) {
+                return Some(l.clone());
+            }
+        }
+    }
+    let mut keys: Vec<&String> = labels.keys().collect();
+    keys.sort();
+    keys.into_iter()
+        .filter_map(|k| labels.get(k))
+        .find(|l| usable_label(l))
+        .cloned()
 }
 
 pub struct Adb {
@@ -34,6 +106,13 @@ impl Adb {
         if let Some(key_dir) = host_key_dir() {
             if key_dir.is_dir() {
                 cmd.env("ADB_VENDOR_KEYS", &key_dir);
+            }
+            // Pin the adb server's key home too: a server started
+            // without this (or left over from another tool) loads a
+            // different/no key and the guest pops the manual
+            // "Allow USB debugging" dialog.
+            if let Some(home) = key_dir.parent() {
+                cmd.env("ANDROID_SDK_HOME", home);
             }
         }
         cmd
@@ -93,15 +172,18 @@ impl Adb {
         }
         let pkgs = parse_launcher_packages(&text);
         if pkgs.is_empty() {
-            return Err("query-activities 没返回任何应用".to_string());
+            return Err(log_strings().no_apps);
         }
         Ok(pkgs)
     }
 
-    /// Real app labels from one `dumpsys package packages` dump
-    /// (application-label per package; zh-CN label preferred).
-    /// Best-effort: failures just mean fallback names.
-    fn app_labels(&self) -> std::collections::HashMap<String, String> {
+    /// Real app labels from one `dumpsys package packages` dump:
+    /// every `application-label[-<locale>]` per package, so the
+    /// tile can follow the UI language. Best-effort: failures
+    /// just mean fallback names.
+    fn app_labels(
+        &self,
+    ) -> std::collections::HashMap<String, std::collections::HashMap<String, String>> {
         let text = self
             .shell(
                 &["dumpsys", "package", "packages"],
@@ -112,19 +194,23 @@ impl Adb {
     }
 
     /// Launchable apps with real labels, sorted by label. Labels
-    /// are cached in %APPDATA%\windroid\app-labels.json so repeat
+    /// are cached in %APPDATA%\windroid\app-labels-v2.json so repeat
     /// refreshes stay fast and names survive a flaky dumpsys.
     pub fn list_apps(&self) -> Result<(Vec<AppInfo>, Option<AppInfo>), String> {
         let packages = self.list_launchable_packages()?;
-        let cache_path = crate::settings::data_dir().join("app-labels.json");
-        let mut labels: std::collections::HashMap<String, String> =
-            std::fs::read_to_string(&cache_path)
-                .ok()
-                .and_then(|s| serde_json::from_str(&s).ok())
-                .unwrap_or_default();
-        let fresh = self.app_labels();
-        for (pkg, label) in fresh {
-            labels.insert(pkg, label);
+        // v2 cache: per-locale labels. The v1 file held one
+        // (zh-CN-preferred) label per package, which is exactly
+        // why tiles stayed Chinese after switching language.
+        let cache_path = crate::settings::data_dir().join("app-labels-v2.json");
+        let mut labels: std::collections::HashMap<
+            String,
+            std::collections::HashMap<String, String>,
+        > = std::fs::read_to_string(&cache_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        for (pkg, fresh) in self.app_labels() {
+            labels.entry(pkg).or_default().extend(fresh);
         }
         if let Ok(text) = serde_json::to_string(&labels) {
             let _ = std::fs::create_dir_all(crate::settings::data_dir());
@@ -141,42 +227,33 @@ impl Adb {
                     && !imes.contains(package)
             })
             .map(|package| {
-                // Curated known names win over raw dumpsys labels
-                // ("Documentsui", "Googlequicksearchbox"…); otherwise
-                // the dumpsys label (zh-CN preferred), else fallback.
-                let label = known_label(&package)
-                    .map(|s| s.to_string())
-                    .or_else(|| {
-                        labels
-                            .get(&package)
-                            .filter(|l| {
-                                !l.trim().is_empty()
-                                    && !l.chars().all(|c| c.is_ascii_digit())
-                            })
-                            .cloned()
-                    })
-                    .unwrap_or_else(|| fallback_label(&package));
-                AppInfo { package, label }
+                let labels = labels.get(&package).cloned().unwrap_or_default();
+                let label = default_label(&labels)
+                    .unwrap_or_else(|| fallback_label(&package, Lang::En));
+                AppInfo {
+                    package,
+                    label,
+                    labels,
+                }
             })
             .collect();
-        apps.sort_by(|a, b| {
-            a.label
-                .to_lowercase()
-                .cmp(&b.label.to_lowercase())
-                .then_with(|| a.package.cmp(&b.package))
-        });
+        // Sorted by package here; the UI re-sorts by the visible
+        // (localized) name on receipt and on language switch.
+        apps.sort_by(|a, b| a.package.cmp(&b.package));
         // The pinned first tile is the real default launcher by its
         // real name (Lawnchair / Pixel Launcher / …), never 「桌面」.
         // It is removed from the grid so it doesn't appear twice.
         let home = self.default_home_package().map(|pkg| {
-            let label = apps
-                .iter()
-                .find(|a| a.package == pkg)
-                .map(|a| a.label.clone())
-                .unwrap_or_else(|| fallback_label(&pkg));
+            if let Some(app) = apps.iter().find(|a| a.package == pkg) {
+                return app.clone();
+            }
+            let labels = labels.get(&pkg).cloned().unwrap_or_default();
+            let label = default_label(&labels)
+                .unwrap_or_else(|| fallback_label(&pkg, Lang::En));
             AppInfo {
                 package: pkg,
                 label,
+                labels,
             }
         });
         if let Some(home) = &home {
@@ -225,7 +302,7 @@ impl Adb {
             Duration::from_secs(20),
         )?;
         parse_resolved_activity(&text)
-            .ok_or_else(|| format!("找不到 {package} 的启动界面：{text}"))
+            .ok_or_else(|| log_fill(&log_fill(&log_strings().no_launch, "package", package), "error", text.trim()))
     }
 
     pub fn start_app(&self, package: &str) -> Result<String, String> {
@@ -235,7 +312,7 @@ impl Adb {
             Duration::from_secs(20),
         )?;
         if text.contains("Error") || text.contains("Exception") {
-            return Err(format!("启动 {package} 失败：{text}"));
+            return Err(log_fill(&log_fill(&log_strings().start_app_failed, "package", package), "error", text.trim()));
         }
         Ok(component)
     }
@@ -253,7 +330,7 @@ impl Adb {
             Duration::from_secs(20),
         )?;
         if text.contains("Error") {
-            return Err(format!("打开桌面失败：{text}"));
+            return Err(log_fill(&log_strings().open_home_failed, "error", text.trim()));
         }
         Ok(())
     }
@@ -305,7 +382,7 @@ impl Adb {
     /// data in the shared AVD). Detects repeated acore crashes in
     /// logcat; if found, clears ONLY the system contacts provider
     /// (and, if it still loops, the telephony provider) — never any
-    /// user app data. Logs in Chinese via `log`. Returns true if it
+    /// user app data. Logs via `log` in the UI language. Returns true if it
     /// acted. Clean boots do nothing and log nothing.
     pub fn fix_acore_crash_loop(&self, log: &dyn Fn(String)) -> bool {
         // Give the crash loop a moment to show itself after boot.
@@ -314,36 +391,35 @@ impl Adb {
         if crashes == 0 {
             return false;
         }
-        log(format!(
-            "检测到联系人进程（android.process.acore）崩溃 {crashes} 次，正在自动修复…"
-        ));
+        let l = log_strings();
+        log(log_fill(&l.acore_detected, "count", &crashes.to_string()));
         for (pkg, label) in [
-            ("com.android.providers.contacts", "联系人"),
-            ("com.android.providers.telephony", "电话"),
+            ("com.android.providers.contacts", l.contacts.as_str()),
+            ("com.android.providers.telephony", l.telephony.as_str()),
         ] {
             // Fresh logcat so the re-check only sees new crashes.
             let _ = self.shell(&["logcat", "-c"], Duration::from_secs(10));
             match self.shell(&["pm", "clear", pkg], Duration::from_secs(30)) {
                 Ok(out) if out.contains("Success") => {
-                    log(format!("已清除{label}系统数据（{pkg}），等待确认…"));
+                    log(log_fill(&log_fill(&l.cleared_data, "label", label), "package", pkg));
                 }
                 Ok(out) => {
-                    log(format!("清除{label}系统数据失败：{}", out.trim()));
+                    log(log_fill(&log_fill(&l.clear_failed, "label", label), "error", out.trim()));
                     return true;
                 }
                 Err(e) => {
-                    log(format!("清除{label}系统数据失败：{e}"));
+                    log(log_fill(&log_fill(&l.clear_failed, "label", label), "error", &e));
                     return true;
                 }
             }
             std::thread::sleep(Duration::from_secs(5));
             if acore_crash_count(&self.logcat_tail()) == 0 {
-                log("联系人进程崩溃已自动修复，不会再弹了".to_string());
+                log(l.acore_fixed.clone());
                 return true;
             }
-            log(format!("清完{label}还在崩，继续下一步…"));
+            log(log_fill(&l.still_crashing, "label", label));
         }
-        log("联系人进程仍在崩溃，自动修复没压住；可尝试清空安卓数据".to_string());
+        log(l.acore_unfixed.clone());
         true
     }
 
@@ -407,11 +483,11 @@ impl Adb {
         let paths = self.shell(&["pm", "path", package], Duration::from_secs(20))?;
         let apks = parse_pm_paths(&paths);
         if apks.is_empty() {
-            return Err(format!("pm path 没返回 APK 路径：{}", paths.trim()));
+            return Err(log_fill(&log_strings().err_icon, "error", &format!("pm path: {}", paths.trim())));
         }
         let tmp_dir = icon_cache_dir().join("tmp");
         std::fs::create_dir_all(&tmp_dir)
-            .map_err(|e| format!("建图标缓存目录失败：{e}"))?;
+            .map_err(|e| log_fill(&log_fill(&log_strings().err_create, "what", "icon-cache"), "error", &e.to_string()))?;
         let mut last_err = String::new();
         for (i, apk) in apks.iter().enumerate() {
             let local = tmp_dir.join(format!("{package}-{i}.apk"));
@@ -427,7 +503,7 @@ impl Adb {
             );
             let result = pull.and_then(|_| {
                 let bytes = std::fs::read(&local)
-                    .map_err(|e| format!("读拉回的 APK 失败：{e}"))?;
+                    .map_err(|e| log_fill(&log_fill(&log_strings().err_read, "what", "APK"), "error", &e.to_string()))?;
                 crate::apkicon::icon_from_apk(&bytes)
             });
             let _ = std::fs::remove_file(&local);
@@ -440,7 +516,7 @@ impl Adb {
                     );
                     let out = icon_cache_dir().join(format!("{package}.png"));
                     img.save(&out)
-                        .map_err(|e| format!("保存图标失败：{e}"))?;
+                        .map_err(|e| log_fill(&log_fill(&log_strings().err_write, "what", "icon"), "error", &e.to_string()))?;
                     return Ok(out);
                 }
                 Err(e) => last_err = e,
@@ -468,21 +544,19 @@ impl Adb {
         } else {
             let apk = lawnchair_apk_path();
             if !apk.is_file() {
-                log("正在下载 Lawnchair 桌面…".to_string());
+                log(log_strings().lawnchair_downloading);
                 if let Err(e) = download_lawnchair(&|_| {}) {
-                    log(format!(
-                        "Lawnchair 下载失败（{e}），先用系统桌面，可在实验室里重试"
-                    ));
+                    log(log_fill(&log_strings().lawnchair_dl_failed_fallback, "error", &e));
                     return false;
                 }
             }
             match self.install_apk(&apk) {
                 Ok(_) => {
-                    log("Lawnchair 已安装".to_string());
+                    log(log_strings().lawnchair_installed);
                     let _ = std::fs::remove_file(&apk);
                 }
                 Err(e) => {
-                    log(format!("Lawnchair 安装失败：{e}"));
+                    log(log_fill(&log_strings().lawnchair_install_failed, "error", &e));
                     return false;
                 }
             }
@@ -572,9 +646,9 @@ impl Adb {
         if done
             && self.default_home_package().as_deref() == Some("app.lawnchair")
         {
-            log("已把 Lawnchair 设为默认桌面".to_string());
+            log(log_strings().lawnchair_default);
         } else {
-            log("Lawnchair 已安装但没能设为默认桌面（系统拒绝）".to_string());
+            log(log_strings().lawnchair_default_failed);
         }
     }
 
@@ -621,12 +695,75 @@ pub fn download_lawnchair(
             progress(100);
             return Ok(apk);
         }
-        return Err("Lawnchair 下载未完成".to_string());
+        return Err(log_strings().lawnchair_incomplete);
     }
     let result =
         crate::download::download_to(LAWNCHAIR_URL, &lawnchair_apk_path(), progress);
     DOWNLOADING.store(false, Ordering::SeqCst);
     result
+}
+
+
+/// On-disk app-list cache (`%APPDATA%\windroid\app-list-cache.json`):
+/// the last list read from a running Android, so tiles (with their
+/// per-language labels and already-cached icons) still show while
+/// Android is stopped. Clicking a cached tile boots Android and
+/// launches the app via the existing pending-action path.
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct AppListCache {
+    #[serde(default)]
+    apps: Vec<AppInfo>,
+    #[serde(default)]
+    home: Option<AppInfo>,
+}
+
+fn app_list_cache_path() -> std::path::PathBuf {
+    crate::settings::data_dir().join("app-list-cache.json")
+}
+
+fn parse_app_list_cache(text: &str) -> Option<(Vec<AppInfo>, Option<AppInfo>)> {
+    let cache: AppListCache = serde_json::from_str(text).ok()?;
+    // Drop malformed entries; an all-empty cache is no cache.
+    let apps: Vec<AppInfo> = cache
+        .apps
+        .into_iter()
+        .filter(|a| !a.package.trim().is_empty())
+        .collect();
+    let home = cache.home.filter(|h| !h.package.trim().is_empty());
+    if apps.is_empty() && home.is_none() {
+        None
+    } else {
+        Some((apps, home))
+    }
+}
+
+/// Last known app list from disk, if any.
+pub fn load_cached_apps() -> Option<(Vec<AppInfo>, Option<AppInfo>)> {
+    let text = std::fs::read_to_string(app_list_cache_path()).ok()?;
+    parse_app_list_cache(&text)
+}
+
+/// Persist the app list just read from Android. Written via a
+/// temp file + rename so a crash mid-write can't corrupt the
+/// previous cache. Empty lists never overwrite a good cache
+/// (a flaky post-boot read must not blank the stopped screen).
+pub fn save_cached_apps(apps: &[AppInfo], home: &Option<AppInfo>) {
+    if apps.is_empty() && home.is_none() {
+        return;
+    }
+    let cache = AppListCache {
+        apps: apps.to_vec(),
+        home: home.clone(),
+    };
+    let Ok(text) = serde_json::to_string(&cache) else {
+        return;
+    };
+    let dir = crate::settings::data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let tmp = dir.join("app-list-cache.json.tmp");
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, app_list_cache_path());
+    }
 }
 
 pub fn icon_cache_dir() -> std::path::PathBuf {
@@ -661,7 +798,7 @@ fn run_bytes_with_timeout(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("启动 adb 失败：{e}"))?;
+        .map_err(|e| log_fill(&log_fill(&log_strings().err_failed, "what", "adb"), "error", &e.to_string()))?;
     let mut out_pipe = child.stdout.take();
     let out_thread = std::thread::spawn(move || {
         let mut buf = Vec::new();
@@ -686,11 +823,11 @@ fn run_bytes_with_timeout(
                 if std::time::Instant::now() > deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err("adb 超时".to_string());
+                    return Err(log_fill(&log_strings().err_timeout, "what", "adb"));
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
-            Err(e) => return Err(format!("adb 等待失败：{e}")),
+            Err(e) => return Err(log_fill(&log_fill(&log_strings().err_failed, "what", "adb"), "error", &e.to_string())),
         }
     };
     let out = out_thread.join().unwrap_or_default();
@@ -710,7 +847,7 @@ fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<String, Strin
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("启动 adb 失败：{e}"))?;
+        .map_err(|e| log_fill(&log_fill(&log_strings().err_failed, "what", "adb"), "error", &e.to_string()))?;
     // Drain both pipes on reader threads while waiting: reading only
     // after exit deadlocks once output exceeds the pipe buffer (the
     // child blocks on write and never exits).
@@ -752,11 +889,11 @@ fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<String, Strin
                     let _ = child.wait();
                     let _ = out_thread.join();
                     let _ = err_thread.join();
-                    return Err(format!("adb 命令超时（{} 秒）", timeout.as_secs()));
+                    return Err(log_fill(&log_strings().err_timeout, "what", &format!("adb ({}s)", timeout.as_secs())));
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
-            Err(e) => return Err(format!("adb 等待失败：{e}")),
+            Err(e) => return Err(log_fill(&log_fill(&log_strings().err_failed, "what", "adb"), "error", &e.to_string())),
         }
     }
 }
@@ -855,12 +992,17 @@ pub fn parse_launcher_packages(text: &str) -> Vec<String> {
     out
 }
 
-/// Parse `dumpsys package packages`: per-package application-label
-/// (zh-CN variant wins over the default label).
+/// Parse `dumpsys package packages`: per-package labels by
+/// locale. `application-label:` is the default (key ""), and
+/// `application-label-<locale>:` variants are kept under their
+/// locale tag so tiles can follow the UI language.
 pub fn parse_app_labels(
     text: &str,
-) -> std::collections::HashMap<String, String> {
-    let mut labels = std::collections::HashMap::new();
+) -> std::collections::HashMap<String, std::collections::HashMap<String, String>> {
+    let mut labels: std::collections::HashMap<
+        String,
+        std::collections::HashMap<String, String>,
+    > = std::collections::HashMap::new();
     let mut current: Option<String> = None;
     for line in text.lines() {
         let line = line.trim();
@@ -873,64 +1015,35 @@ pub fn parse_app_labels(
             continue;
         }
         let Some(pkg) = &current else { continue };
-        if let Some(label) = line.strip_prefix("application-label-zh-CN:") {
-            let label = label.trim();
-            if !label.is_empty() {
-                labels.insert(pkg.clone(), label.to_string());
+        let Some(rest) = line.strip_prefix("application-label") else {
+            continue;
+        };
+        // rest is ":Label" (default) or "-de:Label" / "-zh-CN:Label".
+        let (locale, label) = if let Some(label) = rest.strip_prefix(':') {
+            ("", label)
+        } else if let Some(rest) = rest.strip_prefix('-') {
+            match rest.split_once(':') {
+                Some((locale, label)) => (locale, label),
+                None => continue,
             }
-        } else if let Some(label) = line.strip_prefix("application-label:") {
-            let label = label.trim();
-            if !label.is_empty() {
-                labels.entry(pkg.clone()).or_insert_with(|| label.to_string());
-            }
+        } else {
+            continue;
+        };
+        let label = label.trim();
+        if !label.is_empty() {
+            labels
+                .entry(pkg.clone())
+                .or_default()
+                .insert(locale.to_string(), label.to_string());
         }
     }
     labels
 }
 
-/// Curated display names for well-known packages. These win over
-/// raw dumpsys labels, which come out as "Documentsui" /
-/// "Googlequicksearchbox" on the Play image.
-pub fn known_label(package: &str) -> Option<&'static str> {
-    Some(match package {
-        "com.android.chrome" => "Chrome",
-        "com.android.vending" => "Play 商店",
-        "com.android.settings" => "设置",
-        "com.google.android.gm" => "Gmail",
-        "com.google.android.apps.maps" => "地图",
-        "com.google.android.youtube" => "YouTube",
-        "com.google.android.apps.youtube.music" => "YouTube Music",
-        "com.google.android.apps.photos" => "相册",
-        "com.google.android.calendar" => "日历",
-        "com.google.android.deskclock" => "时钟",
-        "com.google.android.calculator" => "计算器",
-        "com.android.contacts" => "联系人",
-        "com.google.android.contacts" => "通讯录",
-        "com.google.android.apps.messaging" => "信息",
-        "com.google.android.dialer" => "电话",
-        "com.android.camera2" => "相机",
-        "com.google.android.apps.docs" => "云端硬盘",
-        "com.google.android.documentsui" => "文件",
-        "com.android.documentsui" => "文件",
-        "com.google.android.googlequicksearchbox" => "Google",
-        "com.google.android.apps.nexuslauncher" => "Pixel Launcher",
-        "com.android.launcher3" => "Launcher",
-        "app.lawnchair" => "Lawnchair",
-        "com.tencent.mm" => "微信",
-        "com.google.android.apps.wellbeing" => "数字健康",
-        "com.google.android.apps.nbu.files" => "文件",
-        "com.android.stk" => "SIM 工具包",
-        "com.google.android.apps.restore" => "恢复",
-        "com.google.android.feedback" => "反馈",
-        "com.google.android.apps.turbo" => "设备健康",
-        _ => return None,
-    })
-}
-
-/// Human name when dumpsys gives nothing usable: known table, else
-/// the last package segment, capitalized.
-pub fn fallback_label(package: &str) -> String {
-    if let Some(known) = known_label(package) {
+/// Human name when dumpsys gives nothing usable: known table in
+/// the UI language, else the last package segment, capitalized.
+pub fn fallback_label(package: &str, lang: Lang) -> String {
+    if let Some(known) = known_app_label(package, lang) {
         return known.to_string();
     }
     let last = package.rsplit('.').next().unwrap_or(package);
@@ -960,7 +1073,7 @@ pub fn pm_error(text: &str) -> Option<String> {
         || text.contains("Error")
         || text.contains("Exception")
     {
-        Some(format!("pm 还没就绪：{}", text.trim()))
+        Some(log_fill(&log_strings().pm_not_ready, "error", text.trim()))
     } else {
         None
     }
@@ -1076,15 +1189,63 @@ mod tests {
 
     #[test]
     fn app_labels_parsing() {
-        let text = "Packages:\n  Package [com.android.chrome] (abc):\n    application-label:Chrome\n  Package [com.android.settings] (def):\n    application-label:Settings\n    application-label-zh-CN:设置\n";
+        let text = "Packages:\n  Package [com.android.chrome] (abc):\n    application-label:Chrome\n  Package [com.android.settings] (def):\n    application-label:Settings\n    application-label-zh-CN:设置\n    application-label-de:Einstellungen\n  Package [com.example.coolapp] (ghi):\n    application-label:Cool App\n    application-label-de:Coole App\n";
         let labels = parse_app_labels(text);
-        assert_eq!(labels.get("com.android.chrome").unwrap(), "Chrome");
-        // zh-CN wins over the default label.
-        assert_eq!(labels.get("com.android.settings").unwrap(), "设置");
-        assert_eq!(fallback_label("com.android.vending"), "Play 商店");
-        assert_eq!(fallback_label("com.example.coolapp"), "Coolapp");
+        assert_eq!(labels["com.android.chrome"][""], "Chrome");
+        // All locales kept, not just zh-CN.
+        assert_eq!(labels["com.android.settings"][""], "Settings");
+        assert_eq!(labels["com.android.settings"]["zh-CN"], "设置");
+        assert_eq!(labels["com.android.settings"]["de"], "Einstellungen");
+        assert_eq!(fallback_label("com.android.vending", Lang::Zh), "Play 商店");
+        assert_eq!(fallback_label("com.android.vending", Lang::De), "Play Store");
+        assert_eq!(fallback_label("com.example.coolapp", Lang::De), "Coolapp");
+        // Tile name follows UI language; third-party keeps real name.
+        let settings = AppInfo {
+            package: "com.android.settings".into(),
+            label: "Settings".into(),
+            labels: labels["com.android.settings"].clone(),
+        };
+        assert_eq!(settings.display_label(Lang::De), "Einstellungen");
+        assert_eq!(settings.display_label(Lang::Zh), "设置");
+        assert_eq!(settings.display_label(Lang::Ar), "الإعدادات");
+        let cool = AppInfo {
+            package: "com.example.coolapp".into(),
+            label: "Cool App".into(),
+            labels: labels["com.example.coolapp"].clone(),
+        };
+        assert_eq!(cool.display_label(Lang::De), "Coole App");
+        assert_eq!(cool.display_label(Lang::Fr), "Cool App");
     }
 
+
+
+    #[test]
+    fn app_list_cache_roundtrip() {
+        let mut labels = std::collections::HashMap::new();
+        labels.insert("".to_string(), "Settings".to_string());
+        labels.insert("de".to_string(), "Einstellungen".to_string());
+        let cache = AppListCache {
+            apps: vec![AppInfo {
+                package: "com.android.settings".into(),
+                label: "Settings".into(),
+                labels,
+            }],
+            home: Some(AppInfo {
+                package: "app.lawnchair".into(),
+                label: "Lawnchair".into(),
+                labels: Default::default(),
+            }),
+        };
+        let text = serde_json::to_string(&cache).unwrap();
+        let (apps, home) = parse_app_list_cache(&text).unwrap();
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].display_label(Lang::De), "Einstellungen");
+        assert_eq!(home.unwrap().package, "app.lawnchair");
+        // Corrupt / empty caches read as "no cache", never panic.
+        assert!(parse_app_list_cache("not json").is_none());
+        assert!(parse_app_list_cache("{\"apps\":[],\"home\":null}").is_none());
+        assert!(parse_app_list_cache("{}").is_none());
+    }
 
     #[test]
     fn resolve_activity_parsing() {

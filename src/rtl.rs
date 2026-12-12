@@ -250,19 +250,47 @@ pub fn visual(text: &str, base_rtl: bool) -> String {
     // runs of the same kind joins them (handled by attachment +
     // later merge).
     let mut runs: Vec<(RunKind, Vec<char>)> = Vec::new();
-    for c in text.chars() {
+    let chars: Vec<char> = text.chars().collect();
+    let mut idx = 0;
+    while idx < chars.len() {
+        let c = chars[idx];
+        // {placeholder} tokens stay intact LTR runs — mirroring
+        // their braces would break template substitution.
+        if c == '{' {
+            if let Some(end) = chars[idx..].iter().position(|x| *x == '}') {
+                let token: Vec<char> = chars[idx..=idx + end].to_vec();
+                if token[1..token.len() - 1]
+                    .iter()
+                    .all(|x| x.is_ascii_alphabetic() || *x == '_')
+                {
+                    runs.push((RunKind::Ltr, token));
+                    idx += end + 1;
+                    continue;
+                }
+            }
+        }
+        idx += 1;
         let k = kind_of(c);
         match runs.last_mut() {
-            Some((lk, chars)) if k == RunKind::Neutral || *lk == k => {
+            Some((lk, chars)) if *lk == k => {
                 chars.push(c);
             }
             _ => runs.push((k, vec![c])),
         }
     }
-    // Leading neutrals got their own run; give them base kind.
-    if let Some(first) = runs.first_mut() {
-        if first.0 == RunKind::Neutral {
-            first.0 = if base_rtl { RunKind::Rtl } else { RunKind::Ltr };
+    // Neutral runs take the surrounding kind when both sides agree,
+    // otherwise the paragraph base direction (UAX #9 N1/N2 lite).
+    // This keeps the space between "WinDroid" and following Arabic
+    // between them visually instead of glued to the wrong side.
+    let base = if base_rtl { RunKind::Rtl } else { RunKind::Ltr };
+    for i in 0..runs.len() {
+        if runs[i].0 == RunKind::Neutral {
+            let prev = if i > 0 { Some(runs[i - 1].0) } else { None };
+            let next = runs.get(i + 1).map(|r| r.0);
+            runs[i].0 = match (prev, next) {
+                (Some(a), Some(b)) if a == b && a != RunKind::Neutral => a,
+                _ => base,
+            };
         }
     }
     // Merge adjacent same-kind runs (neutral bridges).
@@ -359,3 +387,4 @@ mod tests {
         assert!(v.starts_with('(') && v.ends_with(')'), "{v:?}");
     }
 }
+

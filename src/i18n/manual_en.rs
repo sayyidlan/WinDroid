@@ -11,7 +11,7 @@ pub static MANUAL: &[(&str, &str)] = &[
     ),
     (
         "2. Install and first launch",
-        "WinDroid itself is a single WinDroid.exe (a few MB). The real workhorse is the runtime package (about 2.5 GB: emulator + Android 14 system image). Prepare it one of two ways:\n\n\
+        "WinDroid itself is a single WinDroid.exe (a few MB). The real workhorse is the runtime package (about 1.35 GB: emulator + Android 14 system image). Prepare it one of two ways:\n\n\
          Option A (recommended): on first launch, pick your language, then press Download runtime on the Android runtime step. \
          The download is resumable — close it mid-way and it continues where it stopped. When done it verifies integrity, unpacks and expands the system image by itself.\n\n\
          Option B: put runtime.zip, or an unpacked runtime folder, next to WinDroid.exe and press Check again. \
@@ -30,7 +30,7 @@ pub static MANUAL: &[(&str, &str)] = &[
     ),
     (
         "4. The runtime package: download, verify, repair",
-        "Why the download takes a while: the package is about 2.5 GB from GitHub. The UI shows percent and speed. \
+        "Why the download takes a while: the package is about 1.35 GB from GitHub. The UI shows percent and speed. \
          If the network drops, the partial download is kept and the next attempt resumes instead of restarting.\n\n\
          Verification: after downloading, WinDroid checks every part against the official size and SHA-256. \
          A part that fails is never unpacked — you are asked to download again. After unpacking it also checks the system image expanded completely before calling the runtime ready. No half-installed boot errors.\n\n\
@@ -84,7 +84,7 @@ pub static MANUAL: &[(&str, &str)] = &[
         "10. Troubleshooting: picture, sound, camera",
         "Black or garbled picture: Settings → Performance & resources → GPU rendering, try swangle then software, restart Android. Very old GPU drivers cause this too — update from the vendor site.\n\n\
          No sound: check the Windows output device is not muted and Android media volume is not zero. Audio works both ways (speaker + microphone); if an app records silence, check its microphone permission inside Android.\n\n\
-         Camera: a virtual scene camera by default — apps open it and see a test pattern. Real webcam passthrough arrives with Lab features.\n\n\
+         Camera: your PC webcam (webcam0) by default, set in Lab. If no webcam is found it falls back to an emulated camera. Virtual scene is still available in Lab but needs its room assets.\n\n\
          Contacts process error (android.process.acore keeps stopping): WinDroid detects and repairs this automatically after boot; no manual data clearing needed.",
     ),
     (
@@ -100,5 +100,9 @@ pub static MANUAL: &[(&str, &str)] = &[
          Say three things: what you clicked, what you saw, what you expected.\n\n\
          Channels: the website windroid.us.ci, GitHub Issues on sayyidlan/WinDroid, and the Discord community (link in the website footer). \
          WinDroid is open source, free and ad-free, maintained in the author's spare time — replies may take a while.",
+    ),
+    (
+        "13. Magisk root: automatic, and the manual fallback",
+        "Automatic (normal case): start Android, open Settings → Lab, turn on Magisk root and tap Patch with Magisk once. WinDroid downloads the official Magisk app, installs it, and patches the ramdisk by itself — no steps inside the Magisk app. When the log says the patched ramdisk is saved, restart Android: root is on, and the log confirms the Magisk version. The Lab switch then turns root on and off; off boots the stock ramdisk.\n\nIf the automatic patch fails: WinDroid switches to the manual fallback by itself and opens Magisk. It has already placed two files in Android's Download folder: /sdcard/Download/boot.img and /sdcard/Download/ramdisk.img. In Magisk tap Install → Select and patch a file → choose boot.img → Start. Do NOT choose ramdisk.img: the emulator ramdisk is a raw compressed archive, not a boot image, and Magisk rejects it with Unable to unpack boot image. boot.img is the same ramdisk wrapped as a boot image so Magisk can patch it. When Magisk finishes, WinDroid picks up magisk_patched-*.img from Download by itself, extracts the patched ramdisk and saves it — just restart Android.\n\nStill failing? Read the last log lines: no network means the Magisk download failed (retry when online); Android not running means start Android first and tap Patch again. Nothing here can brick the boot: a bad patch is rejected before saving, and turning the switch off always boots stock.\n\nNote: if Magisk prompts you to reboot, do not reboot inside Android. Go back to the WinDroid window and manually stop Android, then start it again — that is the restart that makes root take effect.",
     ),
 ];

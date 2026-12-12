@@ -31,6 +31,7 @@ pub(super) fn ru() -> super::RawStrings {
         home_screen_sub: "Главный экран Android",
         no_apps_ready: "Списка приложений пока нет — нажмите «Обновить приложения»",
         no_apps_stopped: "Установленные приложения появятся здесь после запуска Android",
+        cached_apps_hint: "Сохранённые приложения — нажмите одно, Android запустится и откроет его",
         drop_title: "Перетащите APK в любое место окна",
         drop_sub: "Отпустите, чтобы установить. Android запустится сам, если нужно",
         choose_apk: "Выбрать файл APK",
@@ -150,13 +151,14 @@ pub(super) fn ms() -> super::RawStrings {
         search_apps: "Cari aplikasi",
         refresh_apps: "Segar semula aplikasi",
         no_runtime_title: "Belum ada persekitaran",
-        no_runtime_body: "WinDroid memerlukan pakej persekitaran Android (kira-kira 2.5 GB). Muat turunnya di sini — boleh disambung semula dan disahkan — atau letakkan runtime.zip / folder runtime di sebelah WinDroid.exe dan tekan Semak semula.",
+        no_runtime_body: "WinDroid memerlukan pakej persekitaran Android (kira-kira 1.35 GB). Muat turunnya di sini — boleh disambung semula dan disahkan — atau letakkan runtime.zip / folder runtime di sebelah WinDroid.exe dan tekan Semak semula.",
         deploying_title: "Menyediakan persekitaran",
         deploying_body: "Membuka dan mengembangkan imej sistem. Kali pertama mengambil masa beberapa minit; ia akan sedia dengan sendirinya, tidak perlu dimulakan semula.",
         desktop_fallback: "Utama",
         home_screen_sub: "Skrin utama Android",
         no_apps_ready: "Belum ada senarai aplikasi — tekan Segar semula aplikasi",
         no_apps_stopped: "Aplikasi yang dipasang akan muncul di sini selepas Android bermula",
+        cached_apps_hint: "Aplikasi tersimpan — ketik satu, Android akan bermula dan membukanya",
         drop_title: "Seret APK ke mana-mana tempat dalam tetingkap",
         drop_sub: "Lepaskan untuk memasang. Android akan but sendiri jika perlu",
         choose_apk: "Pilih fail APK",
@@ -199,7 +201,7 @@ pub(super) fn ms() -> super::RawStrings {
         runtime_url: "URL muat turun persekitaran",
         runtime_url_desc: "Kosong = keluaran GitHub rasmi. Pautan terus ke runtime.zip juga boleh",
         download_runtime: "Muat turun persekitaran",
-        download_runtime_desc: "Kira-kira 2.5 GB, boleh disambung semula, disahkan sebelum dibuka",
+        download_runtime_desc: "Kira-kira 1.35 GB, boleh disambung semula, disahkan sebelum dibuka",
         log_show: "Log",
         log_hide: "Sembunyikan log",
         ob_welcome_title: "Selamat datang ke WinDroid",
@@ -283,6 +285,7 @@ pub(super) fn kk() -> super::RawStrings {
         home_screen_sub: "Android басты экраны",
         no_apps_ready: "Әзірге қолданбалар тізімі жоқ — «Қолданбаларды жаңарту» түймесін басыңыз",
         no_apps_stopped: "Орнатылған қолданбалар Android іске қосылғаннан кейін осында көрінеді",
+        cached_apps_hint: "Сақталған қолданбалар — біреуін басыңыз, Android іске қосылып, оны ашады",
         drop_title: "APK-ны терезенің кез келген жеріне тастаңыз",
         drop_sub: "Орнату үшін жіберіңіз. Қажет болса Android өзі жүктеледі",
         choose_apk: "APK файлын таңдау",
@@ -402,13 +405,14 @@ pub(super) fn hi() -> super::RawStrings {
         search_apps: "ऐप्स खोजें",
         refresh_apps: "ऐप्स रीफ़्रेश करें",
         no_runtime_title: "अभी रनटाइम नहीं है",
-        no_runtime_body: "WinDroid को Android रनटाइम पैकेज चाहिए (लगभग 2.5 GB)। इसे यहीं डाउनलोड करें — फिर से जारी हो सकता है और सत्यापित होता है — या runtime.zip / runtime फ़ोल्डर को WinDroid.exe के पास रखकर फिर से जाँचें दबाएँ।",
+        no_runtime_body: "WinDroid को Android रनटाइम पैकेज चाहिए (लगभग 1.35 GB)। इसे यहीं डाउनलोड करें — फिर से जारी हो सकता है और सत्यापित होता है — या runtime.zip / runtime फ़ोल्डर को WinDroid.exe के पास रखकर फिर से जाँचें दबाएँ।",
         deploying_title: "रनटाइम सेट हो रहा है",
         deploying_body: "सिस्टम इमेज खोली और फैलाई जा रही है। पहली बार कुछ मिनट लगते हैं; यह अपने आप तैयार हो जाएगा, रीस्टार्ट ज़रूरी नहीं।",
         desktop_fallback: "होम",
         home_screen_sub: "Android होम स्क्रीन",
         no_apps_ready: "अभी ऐप सूची नहीं है — ऐप्स रीफ़्रेश करें दबाएँ",
         no_apps_stopped: "इंस्टॉल किए गए ऐप्स Android शुरू होने के बाद यहाँ दिखेंगे",
+        cached_apps_hint: "सहेजे गए ऐप्स — किसी एक पर टैप करें, Android शुरू होकर उसे खोल देगा",
         drop_title: "APK को विंडो में कहीं भी छोड़ें",
         drop_sub: "इंस्टॉल करने के लिए छोड़ें। ज़रूरत पड़े तो Android अपने आप बूट होगा",
         choose_apk: "APK फ़ाइल चुनें",
@@ -451,7 +455,7 @@ pub(super) fn hi() -> super::RawStrings {
         runtime_url: "रनटाइम डाउनलोड URL",
         runtime_url_desc: "खाली = आधिकारिक GitHub Release। runtime.zip का सीधा लिंक भी चलेगा",
         download_runtime: "रनटाइम डाउनलोड करें",
-        download_runtime_desc: "लगभग 2.5 GB, फिर से जारी हो सकता है, खोलने से पहले सत्यापित होता है",
+        download_runtime_desc: "लगभग 1.35 GB, फिर से जारी हो सकता है, खोलने से पहले सत्यापित होता है",
         log_show: "लॉग",
         log_hide: "लॉग छिपाएँ",
         ob_welcome_title: "WinDroid में स्वागत है",
@@ -528,13 +532,14 @@ pub(super) fn bn() -> super::RawStrings {
         search_apps: "অ্যাপ খুঁজুন",
         refresh_apps: "অ্যাপ রিফ্রেশ করুন",
         no_runtime_title: "এখনো রানটাইম নেই",
-        no_runtime_body: "WinDroid-এর Android রানটাইম প্যাকেজ দরকার (প্রায় 2.5 GB)। এখানেই ডাউনলোড করুন — আবার শুরু করা যায় এবং যাচাই হয় — অথবা runtime.zip / runtime ফোল্ডার WinDroid.exe-এর পাশে রেখে আবার যাচাই করুন চাপুন।",
+        no_runtime_body: "WinDroid-এর Android রানটাইম প্যাকেজ দরকার (প্রায় 1.35 GB)। এখানেই ডাউনলোড করুন — আবার শুরু করা যায় এবং যাচাই হয় — অথবা runtime.zip / runtime ফোল্ডার WinDroid.exe-এর পাশে রেখে আবার যাচাই করুন চাপুন।",
         deploying_title: "রানটাইম সেট হচ্ছে",
         deploying_body: "সিস্টেম ইমেজ খোলা ও ছড়ানো হচ্ছে। প্রথমবার কয়েক মিনিট লাগে; নিজে থেকেই প্রস্তুত হবে, রিস্টার্ট লাগবে না।",
         desktop_fallback: "হোম",
         home_screen_sub: "Android হোম স্ক্রিন",
         no_apps_ready: "এখনো অ্যাপের তালিকা নেই — অ্যাপ রিফ্রেশ করুন চাপুন",
         no_apps_stopped: "Android শুরু হওয়ার পর ইনস্টল করা অ্যাপ এখানে দেখা যাবে",
+        cached_apps_hint: "সংরক্ষিত অ্যাপ — একটিতে ট্যাপ করুন, Android শুরু হয়ে সেটি খুলবে",
         drop_title: "উইন্ডোর যেকোনো জায়গায় APK ফেলুন",
         drop_sub: "ইনস্টল করতে ছেড়ে দিন। দরকার হলে Android নিজে বুট হবে",
         choose_apk: "APK ফাইল বেছে নিন",
@@ -577,7 +582,7 @@ pub(super) fn bn() -> super::RawStrings {
         runtime_url: "রানটাইম ডাউনলোড URL",
         runtime_url_desc: "খালি = অফিসিয়াল GitHub Release। runtime.zip-এর সরাসরি লিংকও চলবে",
         download_runtime: "রানটাইম ডাউনলোড করুন",
-        download_runtime_desc: "প্রায় 2.5 GB, আবার শুরু করা যায়, খোলার আগে যাচাই হয়",
+        download_runtime_desc: "প্রায় 1.35 GB, আবার শুরু করা যায়, খোলার আগে যাচাই হয়",
         log_show: "লগ",
         log_hide: "লগ লুকান",
         ob_welcome_title: "WinDroid-এ স্বাগতম",
@@ -679,4 +684,213 @@ pub(super) static MANUAL_RU: &[(&str, &str)] = &[
         "12. Получение помощи",
         "Журналы делают сообщения полезными: откройте «Журнал» справа внизу и сделайте снимок экрана или отправьте %APPDATA%\\windroid\\rust-emulator.log. Скажите три вещи: что вы нажали, что вы увидели, что вы ожидали.\n\nКаналы: сайт windroid.us.ci, GitHub Issues в sayyidlan/WinDroid и сообщество Discord (ссылка в подвале сайта). WinDroid — открытый исходный код, бесплатный и без рекламы, поддерживается автором в свободное время — ответы могут занять некоторое время.",
     ),
+    ("13. Root Magisk: автоматически и ручной запасной вариант", "Автоматически (обычный случай): запустите Android, откройте Настройки → Лаборатория, включите Root Magisk и один раз нажмите Пропатчить Magisk. WinDroid сам скачает официальное приложение Magisk, установит его и пропатчит ramdisk — без шагов в приложении Magisk. Когда журнал скажет, что пропатченный ramdisk сохранён, перезапустите Android: root включён, журнал подтвердит версию Magisk. Затем переключатель Лаборатории включает и выключает root; выключено — загрузка с оригинальным ramdisk.\n\nЕсли автоматический патч не удался: WinDroid сам перейдёт к ручному варианту и откроет Magisk. Он уже положил два файла в папку Download Android: /sdcard/Download/boot.img и /sdcard/Download/ramdisk.img. В Magisk нажмите Установить → Выбрать и пропатчить файл → выберите boot.img → Старт. НЕ выбирайте ramdisk.img: ramdisk эмулятора — сырой сжатый архив, а не boot-образ, и Magisk отклонит его с Unable to unpack boot image. boot.img — тот же ramdisk, упакованный как boot-образ, чтобы Magisk мог его пропатчить. Когда Magisk закончит, WinDroid сам заберёт magisk_patched-*.img из Download, извлечёт пропатченный ramdisk и сохранит — просто перезапустите Android.\n\nВсё ещё ошибка? Прочитайте последние строки журнала: нет сети — загрузка Magisk не удалась (повторите онлайн); Android не запущен — сначала запустите Android и пропатчите снова. Ничто здесь не сломает загрузку: плохой патч отклоняется до сохранения, а выключенный переключатель всегда грузит оригинал.\n\nПримечание: если Magisk просит перезагрузку (Reboot), не перезагружайтесь внутри Android. Вернитесь в окно WinDroid и вручную остановите Android, затем запустите снова — именно этот перезапуск включает root."),
+];
+
+pub(super) static MANUAL_MS: &[(&str, &str)] = &[
+    (
+        "1. WinDroid dalam 30 saat",
+        "WinDroid ialah subsistem Android untuk Windows: Android 14 penuh berjalan dalam emulator, dengan Play Store terbina dalam dan root tersedia. Aplikasi hidup dan dibuka hanya di dalam WinDroid — tiada timbunan pintasan di desktop Windows dan menu Mula anda, tidak seperti emulator cara lama.\n\nAnda hanya buat tiga perkara: 1) sediakan pakej persekitaran sekali (muat turun atau letakkannya sendiri, lihat bahagian 2); 2) tekan Mulakan Android dan tunggu status menjadi sedia; 3) klik aplikasi untuk membukanya, atau seret APK untuk memasang. Menutup tetingkap WinDroid menghentikan emulator dan membersihkan setiap proses berkaitan — tiada yang tertinggal berjalan, tidak perlu membunuhnya sendiri.",
+    ),
+    (
+        "2. Pemasangan dan pelancaran pertama",
+        "WinDroid sendiri ialah satu WinDroid.exe (beberapa MB). Yang benar-benar bekerja keras ialah pakej persekitaran (kira-kira 1.35 GB: emulator + imej sistem Android 14). Sediakannya dengan satu daripada dua cara:\n\nPilihan A (disyorkan): pada pelancaran pertama, pilih bahasa anda, kemudian tekan Muat turun persekitaran pada langkah persekitaran Android. Muat turun boleh disambung semula — tutup di tengah jalan dan ia menyambung dari tempat ia berhenti. Apabila selesai ia mengesahkan integriti, membuka dan mengembangkan imej sistem dengan sendirinya.\n\nPilihan B: letakkan runtime.zip, atau folder runtime yang telah dibuka, di sebelah WinDroid.exe dan tekan Semak semula. Beralih dari WinDroid lama? Tiada apa perlu disediakan: persekitaran lama dan data Android ditemui dan digunakan semula secara automatik, aplikasi yang dipasang dibawa bersama.\n\nPersediaan pertama mengambil masa beberapa minit (membuka dan mengembangkan imej sistem 3 GB). Itu kos sekali sahaja; but seterusnya mengambil masa kurang seminit.",
+    ),
+    (
+        "3. Penggunaan harian",
+        "Mula: tekan Mulakan Android, atau klik sahaja mana-mana aplikasi (Android but dahulu, kemudian aplikasi dibuka). Sebaik status menyebut Persekitaran sedia, halaman Aplikasi menyenaraikan semuanya — termasuk aplikasi sistem (Chrome, Play Store, Tetapan) dengan nama dan ikon sebenar. Jubin pertama ialah pelancar lalai, Lawnchair (sumber terbuka); kliknya untuk skrin utama Android.\n\nPasang aplikasi: seret fail APK ke mana-mana tempat pada tetingkap WinDroid, atau gunakan Pilih fail APK pada halaman Pasang APK. Android but sendiri jika perlu, dan senarai aplikasi disegar semula selepas pemasangan.\n\nHenti: tekan Henti, atau tutup tetingkap WinDroid. Proses emulator, QEMU dan adb semuanya dibersihkan.\n\nCari: kotak carian pada halaman Aplikasi menapis mengikut nama atau pakej.",
+    ),
+    (
+        "4. Pakej persekitaran: muat turun, sahkan, baiki",
+        "Mengapa muat turun mengambil masa: pakejnya kira-kira 1.35 GB dari GitHub. Antara muka menunjukkan peratus dan kelajuan. Jika rangkaian terputus, muat turun separa disimpan dan percubaan seterusnya menyambung, bukan bermula semula.\n\nPengesahan: selepas memuat turun, WinDroid menyemak setiap bahagian terhadap saiz rasmi dan SHA-256. Bahagian yang gagal tidak akan dibuka — anda diminta memuat turun semula. Selepas membuka, ia juga menyemak imej sistem berkembang sepenuhnya sebelum menyebut persekitaran sedia. Tiada ralat but separuh pasang.\n\nURL tersuai: Tetapan → Persekitaran & sekitaran → URL muat turun persekitaran. Kosong bermaksud keluaran GitHub rasmi; pautan runtime.zip terus juga boleh.\n\nBaiki: jika persekitaran rosak atau persediaan terganggu, pelancaran seterusnya mengesannya dan menawarkan muat turun semula / semak semula, bukan gelung ranap. Pembaikan manual: padam folder runtime di sebelah exe dan muat turun semula.",
+    ),
+    (
+        "5. Panduan tetapan",
+        "Tetapan mempunyai empat kumpulan; kotak carian di atas mencari pilihan mengikut kata kunci:\n\nPersekitaran & sekitaran: status dan lokasi persekitaran, semak semula, muat turun persekitaran, URL muat turun; Mulakan emulator diminimumkan menyembunyikan tetingkap Android sehingga anda mengklik aplikasi.\n\nPrestasi & sumber: rendering GPU (host paling pantas; gambar hitam → swangle/software), memori, teras CPU. Perubahan berkesan selepas Android dimulakan semula. Memori 4 GB permulaan yang baik; beri 8 GB jika PC anda banyak.\n\nPaparan: resolusi (ketumpatan berubah sendiri, teks kekal boleh dibaca), fon maksimum, tema (Sinar Hangat / Malam Pekat / Auto), bahasa antara muka, jalankan persediaan semula.\n\nMakmal: ciri eksperimen seperti root sekali klik Magisk dan folder berkongsi, tiba dalam versi akan datang.",
+    ),
+    (
+        "6. Tema dan bahasa",
+        "Hanya dua tema: Sinar Hangat (cerah) dan Malam Pekat (gelap). Secara lalai ia bertukar mengikut jam anda (07:00–19:00 Sinar Hangat, selainnya Malam Pekat); matikan auto dalam Tetapan → Paparan untuk memilih sendiri.\n\n15 bahasa antara muka: English, 中文， Deutsch, Español, Français, Português, Русский, Italiano, ئۇيغۇرچە, বাংলা, हिन्दी, Bahasa Melayu, Қазақша, قازاقشا, العربية. Pilih satu pada langkah 1 persediaan, atau tukar bila-bila masa dalam Tetapan → Paparan → Bahasa; ia berkesan serta-merta. Bahasa Arab, Uyghur dan Kazakh (tulisan Arab) kanan-ke-kiri: seluruh susun atur bercermin — bar sisi di kanan, teks sejajar kanan.",
+    ),
+    (
+        "7. Gambar dan prestasi",
+        "Kelancaran bergantung pada rendering GPU menggunakan host (kad grafik sebenar anda). Jika baris renderer sebenar dalam log menamakan GPU anda (cth. RTX 4060), anda baik; SwiftShader/lavapipe bermaksud rendering perisian CPU dan akan terasa lambat — WinDroid mencuba backend lain secara automatik, dan anda juga boleh menukar rendering GPU sendiri dalam Tetapan.\n\nResolusi lebih tinggi memerlukan lebih GPU. 1080×1920 ialah lalai; 720×1280 masih kelihatan tajam dan berjalan lebih lancar pada PC lemah. Teks terlalu kecil? Hidupkan Fon maksimum — saiz fon Android menjadi maksimum pada setiap but.\n\nBut perlahan: semak pecutan perkakasan. Intel VT-x / AMD SVM mesti hidup dalam BIOS, dan Windows Hypervisor Platform diaktifkan dalam Ciri Windows (mulakan semula selepas menukar). Tanpa pecutan ia masih berjalan, cuma beberapa kali lebih perlahan.",
+    ),
+    (
+        "8. Penyelesaian masalah: aplikasi yang tidak boleh dipasang",
+        "Log menamakan sebab kegagalan; padankannya di sini:\n\nINSTALL_FAILED_NO_MATCHING_ABIS: aplikasi hanya membawa pustaka ARM. Imej termasuk terjemahan ARM, jadi aplikasi ARM 64-bit biasanya boleh dipasang; aplikasi ARM 32-bit tulen tidak boleh — cari binaan 64-bit.\n\nINSTALL_FAILED_UPDATE_INCOMPATIBLE / tandatangan tidak sepadan: nyahpasang versi lama di dalam Android dahulu.\n\nINSTALL_FAILED_VERSION_DOWNGRADE: versi lebih baharu telah dipasang; nyahpasang sebelum menurunkan versi.\n\nINSTALL_FAILED_INSUFFICIENT_STORAGE: Android kehabisan ruang — buang aplikasi atau kosongkan ruang cakera.\n\nINSTALL_PARSE_FAILED_NO_CERTIFICATES / INVALID_APK: APK rosak atau tidak lengkap — dapatkan salinan baharu.\n\nBoleh dipasang tetapi ranap semasa dilancarkan: biasanya aplikasi ARM 32-bit (binaan WeChat lama) yang tidak boleh memuatkan pustaka 32-bit pada imej 64-bit — pasang APK 64-bit. Beberapa aplikasi mengesan emulator dan enggan berjalan di mana-mana; itu had, bukan pepijat.",
+    ),
+    (
+        "9. Penyelesaian masalah: but dan sambungan",
+        "Tersangkut pada Memulakan: but pertama mengembangkan imej dan memulakan data, beberapa minit itu biasa. Lebih sepuluh minit, buka log, baca baris terakhir, dan hantarkannya kepada pengarang.\n\nadb menunjukkan offline / unauthorized: biasanya keadaan kebenaran lama dari snapshot lama. WinDroid menyediakan kebenaran sebelum but, jadi dialog Benarkan penyahpepijatan USB tidak pernah muncul dalam emulator — jangan mencarinya. Offline berterusan: hentikan persekitaran dan mulakan semula; jalan terakhir, padam %APPDATA%\\windroid\\avd untuk data Android baharu (aplikasi perlu dipasang semula).\n\nEmulator sudah berjalan / AVD sama: proses lama tidak keluar. Tutup WinDroid, tunggu beberapa saat, buka semula; atau tamatkan emulator.exe, qemu-system-x86_64.exe dan adb.exe dalam Pengurus Tugas. Jangan sekali-kali jalankan WinDroid lama pada masa sama — kedua-duanya berkongsi satu set data Android dan akan bergaduh.\n\nTetingkap di luar skrin atau sentiasa di atas: WinDroid menarik tetingkap emulator kembali ke skrin dan membuang status paling atas secara automatik. Untuk menyembunyikannya semasa but, aktifkan Mulakan emulator diminimumkan dalam Tetapan.",
+    ),
+    (
+        "10. Penyelesaian masalah: gambar, bunyi, kamera",
+        "Gambar hitam atau bercelaru: Tetapan → Prestasi & sumber → Rendering GPU, cuba swangle kemudian software, mulakan semula Android. Pemacu GPU sangat lama juga menyebabkan ini — kemas kini dari tapak vendor.\n\nTiada bunyi: semak peranti output Windows tidak disenyapkan dan kelantangan media Android bukan sifar. Audio berfungsi kedua-dua arah (pembesar suara + mikrofon); jika aplikasi merakam senyap, semak kebenaran mikrofonnya di dalam Android.\n\nKamera: kamera pemandangan maya secara lalai — aplikasi membukanya dan melihat corak ujian. Kamera web sebenar tiba bersama ciri Makmal.\n\nRalat proses kenalan (android.process.acore terus berhenti): WinDroid mengesan dan membaikinya secara automatik selepas but; tidak perlu mengosongkan data sendiri.",
+    ),
+    (
+        "11. Data dan folder",
+        "Data Android (aplikasi dipasang, akaun, fail) tinggal dalam %APPDATA%\\windroid\\avd, tetapan dalam rust-settings.json di sebelahnya, dan log emulator mentah dalam %APPDATA%\\windroid\\rust-emulator.log. Persekitaran berada dalam folder runtime di sebelah WinDroid.exe.\n\nSandaran: salin folder avd dan anda telah menyandarkan semua data Android. Berpindah PC: salin WinDroid.exe, folder runtime dan folder avd bersama-sama.\n\nNyahpasang: padam WinDroid.exe dan folder runtime; padam %APPDATA%\\windroid untuk membuang data Android juga. Tiada sisa registry, tiada perkhidmatan latar belakang.",
+    ),
+    (
+        "12. Mendapatkan bantuan",
+        "Log menjadikan laporan berguna: buka Log di kanan bawah dan tangkap skrinnya, atau hantar %APPDATA%\\windroid\\rust-emulator.log. Sebut tiga perkara: apa yang anda klik, apa yang anda lihat, apa yang anda jangkakan.\n\nSaluran: tapak web windroid.us.ci, GitHub Issues pada sayyidlan/WinDroid, dan komuniti Discord (pautan di kaki tapak web). WinDroid sumber terbuka, percuma dan tanpa iklan, diselenggara pada masa lapang pengarang — balasan mungkin mengambil masa.",
+    ),
+    ("13. Root Magisk: automatik dan sandaran manual", "Automatik (kes biasa): mulakan Android, buka Tetapan → Makmal, hidupkan Root Magisk dan ketik Tampal dengan Magisk sekali. WinDroid memuat turun aplikasi Magisk rasmi, memasangnya dan menampal ramdisk sendiri — tiada langkah dalam aplikasi Magisk. Apabila log menyatakan ramdisk yang ditampal disimpan, mulakan semula Android: root hidup, dan log mengesahkan versi Magisk. Suis Makmal kemudian menghidup dan mematikan root; mati but ramdisk asal.\n\nJika penampalan automatik gagal: WinDroid beralih sendiri ke sandaran manual dan membuka Magisk. Ia telah meletakkan dua fail dalam folder Muat turun Android: /sdcard/Download/boot.img dan /sdcard/Download/ramdisk.img. Dalam Magisk ketik Pasang → Pilih dan tampal fail → pilih boot.img → Mula. JANGAN pilih ramdisk.img: ramdisk emulator ialah arkib mampat mentah, bukan imej but, dan Magisk menolaknya dengan Unable to unpack boot image. boot.img ialah ramdisk yang sama dibungkus sebagai imej but supaya Magisk boleh menampalnya. Apabila Magisk selesai, WinDroid mengambil magisk_patched-*.img dari Muat turun sendiri, mengeluarkan ramdisk yang ditampal dan menyimpannya — mulakan semula Android sahaja.\n\nMasih gagal? Baca baris log terakhir: tiada rangkaian bermakna muat turun Magisk gagal (cuba lagi dalam talian); Android belum bermula bermakna mulakan Android dahulu dan tampal lagi. Tiada apa di sini boleh merosakkan but: tampalan buruk ditolak sebelum disimpan, dan suis mati sentiasa but asal.\n\nNota: jika Magisk meminta mula semula (Reboot), jangan mula semula dalam Android. Kembali ke tetingkap WinDroid dan hentikan Android secara manual, kemudian mulakan semula — mula semula itulah yang menghidupkan root."),
+];
+
+pub(super) static MANUAL_KK: &[(&str, &str)] = &[
+    (
+        "1. WinDroid 30 секундта",
+        "WinDroid — Windows-қа арналған Android ішкі жүйесі: эмуляторда толық Android 14 жұмыс істейді, Play Store кіріктірілген және root қолжетімді. Қолданбалар тек WinDroid ішінде тұрады және ашылады — ескі үлгідегі эмуляторлардан айырмашылығы, Windows жұмыс үстелі мен «Бастау» мәзірінде таңбашалар үйіндісі жоқ.\n\nСіз тек үш нәрсе істейсіз: 1) орта бумасын бір рет дайындайсыз (жүктейсіз немесе қолмен қоясыз, 2-бөлімді қараңыз); 2) «Android-ты іске қосу» түймесін басып, күй дайын болғанша күтесіз; 3) ашу үшін қолданбаны басасыз немесе орнату үшін APK тастайсыз. WinDroid терезесін жабу эмуляторды тоқтатып, байланысты процестердің бәрін тазартады — ештеңе жұмыс істеп қалмайды, қолмен өлтіру қажет емес.",
+    ),
+    (
+        "2. Орнату және алғашқы іске қосу",
+        "WinDroid-тың өзі — бір WinDroid.exe (бірнеше МБ). Нағыз жұмыс күші — орта бумасы (шамамен 2,5 ГБ: эмулятор + Android 14 жүйе бейнесі). Оны екі тәсілдің бірімен дайындаңыз:\n\nA нұсқасы (ұсынылады): алғаш іске қосқанда тілді таңдаңыз, содан кейін Android ортасы қадамында «Ортаны жүктеу» түймесін басыңыз. Жүктеу үзілістен кейін жалғасады — ортасында жапсаңыз, тоқтаған жерінен жалғасады. Аяқталғанда ол тұтастықты тексереді, жүйе бейнесін өзі ашып кеңейтеді.\n\nB нұсқасы: runtime.zip немесе ашылған runtime қалтасын WinDroid.exe қасына қойып, «Қайта тексеру» түймесін басыңыз. Ескі WinDroid-тан көшіп жатырсыз ба? Дайындаудың қажеті жоқ: ескі орта мен Android деректері автоматты түрде табылып қайта пайдаланылады, орнатылған қолданбалар көшеді.\n\nАлғашқы баптау бірнеше минут алады (3 ГБ жүйе бейнесін ашу және кеңейту). Бұл бір реттік шығын; кейінгі жүктеулер бір минуттан аз алады.",
+    ),
+    (
+        "3. Күнделікті пайдалану",
+        "Іске қосу: «Android-ты іске қосу» түймесін басыңыз немесе кез келген қолданбаны басыңыз (алдымен Android жүктеледі, содан кейін қолданба ашылады). Күй «Орта дайын» дегенде, қолданбалар беті бәрін тізеді — жүйелік қолданбаларды да (Chrome, Play Store, Параметрлер) нағыз аттары мен белгішелерімен. Бірінші тақта — әдепкі іске қосқыш Lawnchair (ашық бастапқы код); Android басты экраны үшін оны басыңыз.\n\nҚолданбаларды орнату: APK файлын WinDroid терезесінің кез келген жеріне тастаңыз немесе APK орнату бетінде «APK файлын таңдау» түймесін қолданыңыз. Қажет болса Android өзі жүктеледі, ал орнатудан кейін қолданбалар тізімі жаңарады.\n\nТоқтату: «Тоқтату» түймесін басыңыз немесе WinDroid терезесін жабыңыз. Эмулятор, QEMU және adb процестерінің бәрі тазартылады.\n\nІздеу: қолданбалар бетіндегі іздеу жолағы аты немесе бумасы бойынша сүзеді.",
+    ),
+    (
+        "4. Орта бумасы: жүктеу, тексеру, жөндеу",
+        "Жүктеу неге уақыт алады: бума GitHub-тан шамамен 2,5 ГБ. Интерфейс пайыз бен жылдамдықты көрсетеді. Желі үзілсе, жартылай жүктеу сақталады және келесі әрекет қайта басталмай, жалғасады.\n\nТексеру: жүктегеннен кейін WinDroid әр бөлікті ресми өлшеммен және SHA-256-мен салыстырады. Тексеруден өтпеген бөлік ешқашан ашылмайды — қайта жүктеу сұралады. Ашқаннан кейін ол ортаны дайын деп атамас бұрын жүйе бейнесінің толық кеңейгенін де тексереді. Жартылай орнатылған жүйенің жүктеу қателері болмайды.\n\nӨз URL-іңіз: Параметрлер → Орта және қоршаған орта → Ортаны жүктеу URL-і. Бос болса ресми GitHub шығарылымы деген сөз; runtime.zip-ке тікелей сілтеме де жарайды.\n\nЖөндеу: орта зақымданса немесе баптау үзілсе, келесі іске қосу оны анықтап, құлау циклін жасамай, қайта жүктеу / қайта тексеру ұсынады. Қолмен жөндеу: exe қасындағы runtime қалтасын жойып, қайта жүктеңіз.",
+    ),
+    (
+        "5. Параметрлер нұсқаулығы",
+        "Параметрлерде төрт топ бар; жоғарыдағы іздеу жолағы параметрлерді кілт сөз бойынша табады:\n\nОрта және қоршаған орта: орта күйі мен орны, қайта тексеру, ортаны жүктеу, жүктеу URL-і; «Эмуляторды жинақталған күйде іске қосу» қолданбаны басқанша Android терезесін жасырып ұстайды.\n\nӨнімділік және ресурстар: GPU рендерингі (host ең жылдам; қара сурет → swangle/software), жады, процессор ядролары. Өзгерістер Android қайта іске қосылғаннан кейін күшіне енеді. 4 ГБ жады — жақсы бастама; компьютеріңізде көп болса, 8 ГБ беріңіз.\n\nДисплей: ажыратымдылық (тығыздық автоматты түрде өзгереді, мәтін оқылатын күйде қалады), ең үлкен қаріп, тақырып («Жылы күн» / «Терең түн» / Авто), интерфейс тілі, баптауды қайта іске қосу.\n\nЗертхана: Magisk арқылы бір басумен root және ортақ қалта сияқты тәжірибелік мүмкіндіктер, келесі нұсқаларда келеді.",
+    ),
+    (
+        "6. Тақырыптар мен тілдер",
+        "Тақырып екеу ғана: «Жылы күн» (ашық) және «Терең түн» (қою). Әдепкі бойынша олар сағатыңызға қарай ауысады (07:00–19:00 «Жылы күн», басқа уақытта «Терең түн»); қолмен таңдау үшін Параметрлер → Дисплей бөлімінде автоматты ауыстыруды өшіріңіз.\n\n15 интерфейс тілі: English, 中文， Deutsch, Español, Français, Português, Русский, Italiano, ئۇيغۇرچە, বাংলা, हिन्दी, Bahasa Melayu, Қазақша, قازاقشا, العربية. Баптаудың 1-қадамында біреуін таңдаңыз немесе Параметрлер → Дисплей → Тіл бөлімінде кез келген уақытта өзгертіңіз; бірден күшіне енеді. Араб, ұйғыр және қазақ (араб жазуы) тілдері оңнан солға қарай: бүкіл орналасу айнадай аударылады — бүйір панель оң жақта, мәтін оң жаққа тегістеледі.",
+    ),
+    (
+        "7. Сурет және өнімділік",
+        "Жұмсақтық GPU рендерингінің host қолдануына байланысты (сіздің нағыз бейнекартаңыз). Журналдағы нақты рендерер жолы бейнекартаңызды атаса (мысалы, RTX 4060), бәрі жақсы; SwiftShader/lavapipe процессордағы бағдарламалық рендеринг деген сөз және баяу сезіледі — WinDroid басқа бэкендтерді автоматты түрде қайта байқайды, ал сіз GPU рендерингін параметрлерде қолмен де ауыстыра аласыз.\n\nЖоғарырақ ажыратымдылық көбірек GPU жұмсайды. 1080×1920 — әдепкі; 720×1280 әлі де анық көрінеді және әлсіз компьютерлерде жұмсағырақ жұмыс істейді. Мәтін тым ұсақ па? «Ең үлкен қаріпті» қосыңыз — Android қаріп өлшемі әр жүктеуде ең үлкен болады.\n\nБаяу жүктеу: аппараттық үдетуді тексеріңіз. Intel VT-x / AMD SVM BIOS-та қосулы болуы керек, ал Windows Hypervisor Platform Windows құрамдастарында қосулы болуы керек (өзгерткеннен кейін қайта іске қосыңыз). Үдетусіз де жұмыс істейді, тек бірнеше есе баяу.",
+    ),
+    (
+        "8. Ақауларды жою: орнатылмайтын қолданбалар",
+        "Журнал қате себебін атайды; оны осында салыстырыңыз:\n\nINSTALL_FAILED_NO_MATCHING_ABIS: қолданбада тек ARM кітапханалары бар. Бейне ARM трансляциясын қамтиды, сондықтан 64-биттік ARM қолданбалар әдетте орнатылады; таза 32-биттік ARM қолданбалар орнатылмайды — 64-биттік құрастырманы табыңыз.\n\nINSTALL_FAILED_UPDATE_INCOMPATIBLE / қолтаңба сәйкес келмейді: алдымен Android ішіндегі ескі нұсқаны жойыңыз.\n\nINSTALL_FAILED_VERSION_DOWNGRADE: жаңарақ нұсқа орнатылған; төмендету алдында оны жойыңыз.\n\nINSTALL_FAILED_INSUFFICIENT_STORAGE: Android-та орын таусылды — қолданбаларды жойыңыз немесе диск орнын босатыңыз.\n\nINSTALL_PARSE_FAILED_NO_CERTIFICATES / INVALID_APK: APK зақымданған немесе толық емес — жаңа көшірмені алыңыз.\n\nОрнатылады, бірақ іске қосылғанда құлайды: әдетте бұл 64-биттік бейнеде 32-биттік кітапханаларды жүктей алмайтын 32-биттік ARM қолданба (ескі WeChat құрастырмалары) — 64-биттік APK орнатыңыз. Кейбір қолданбалар эмуляторларды анықтап, еш жерде жұмыс істеуден бас тартады; бұл шектеу, қате емес.",
+    ),
+    (
+        "9. Ақауларды жою: жүктеу және қосылу",
+        "«Іске қосылуда» күйінде тұрып қалды: алғашқы жүктеу бейнені кеңейтіп, деректерді инициализациялайды, бірнеше минут қалыпты. Он минуттан асса, журналды ашып, соңғы жолдарды оқып, авторға жіберіңіз.\n\nadb offline / unauthorized көрсетеді: әдетте бұл ескі суреттен қалған ескірген авторизация күйі. WinDroid авторизацияны жүктеу алдында дайындайды, сондықтан «USB жөндеуге рұқсат беру» диалогы эмуляторда ешқашан пайда болмайды — оны іздемеңіз. Тұрақты offline: ортаны тоқтатып, қайта іске қосыңыз; соңғы шара — жаңа Android деректері үшін %APPDATA%\\windroid\\avd қалтасын жойыңыз (қолданбаларды қайта орнату керек болады).\n\nЭмулятор әлдеқашан жұмыс істеп тұр / сол AVD: ескі процесс шықпаған. WinDroid-ты жабыңыз, бірнеше секунд күтіңіз, қайта ашыңыз; немесе Тапсырмалар реттеушісінде emulator.exe, qemu-system-x86_64.exe және adb.exe процестерін аяқтаңыз. Ескі WinDroid-ты ешқашан бір уақытта іске қоспаңыз — екеуі бір Android деректер жинағын бөліседі және таласады.\n\nТерезе экраннан тыс немесе әрқашан үстінде: WinDroid эмулятор терезесін экранға қайтарып, «бәрінен үстінде» күйін автоматты түрде алып тастайды. Жүктеу кезінде жасырып ұстау үшін параметрлерде «Эмуляторды жинақталған күйде іске қосу» мүмкіндігін қосыңыз.",
+    ),
+    (
+        "10. Ақауларды жою: сурет, дыбыс, камера",
+        "Қара немесе бұрмаланған сурет: Параметрлер → Өнімділік және ресурстар → GPU рендерингі, алдымен swangle, содан кейін software байқап көріңіз, Android-ты қайта іске қосыңыз. Өте ескі бейнекарта драйверлері де бұған себеп болады — өндіруші сайтынан жаңартыңыз.\n\nДыбыс жоқ: Windows шығыс құрылғысының дыбысы өшірілмегенін және Android медиа дыбыс деңгейінің нөл емес екенін тексеріңіз. Дыбыс екі бағытта да жұмыс істейді (динамик + микрофон); қолданба үнсіздікті жазып алса, оның Android ішіндегі микрофон рұқсатын тексеріңіз.\n\nКамера: әдепкі бойынша виртуалды көрініс камерасы — қолданбалар оны ашып, сынақ суретін көреді. Нағыз веб-камера жиһазы «Зертхана» мүмкіндіктерімен келеді.\n\nБайланыстар процесінің қатесі (android.process.acore үнемі тоқтайды): WinDroid мұны жүктеуден кейін автоматты түрде анықтап жөндейді; деректерді қолмен тазарту қажет емес.",
+    ),
+    (
+        "11. Деректер мен қалталар",
+        "Android деректері (орнатылған қолданбалар, аккаунттар, файлдар) %APPDATA%\\windroid\\avd ішінде, параметрлер қасындағы rust-settings.json файлында, ал эмулятордың шикі журналы %APPDATA%\\windroid\\rust-emulator.log ішінде тұрады. Орта WinDroid.exe қасындағы runtime қалтасында орналасқан.\n\nСақтық көшірме: avd қалтасын көшіріңіз — барлық Android деректерін сақтадыңыз. Басқа компьютерге көшу: WinDroid.exe, runtime қалтасы мен avd қалтасын бірге көшіріңіз.\n\nЖою: WinDroid.exe мен runtime қалтасын жойыңыз; Android деректерін де алып тастау үшін %APPDATA%\\windroid қалтасын жойыңыз. Тізілімде қалдық жоқ, фондық қызмет жоқ.",
+    ),
+    (
+        "12. Көмек алу",
+        "Журналдар хабарламаларды пайдалы етеді: төменгі оң жақтағы «Журналды» ашып, экран суретін түсіріңіз немесе %APPDATA%\\windroid\\rust-emulator.log файлын жіберіңіз. Үш нәрсені айтыңыз: нені бастыңыз, нені көрдіңіз, нені күттіңіз.\n\nАрналар: windroid.us.ci сайты, sayyidlan/WinDroid ішіндегі GitHub Issues және Discord қауымдастығы (сілтеме сайттың төменгі жағында). WinDroid — ашық бастапқы кодты, тегін және жарнамасыз, автор бос уақытында қолдайды — жауаптар біраз уақыт алуы мүмкін.",
+    ),
+    ("13. Magisk root: автоматты және қолмен қосалқы", "Автоматты (қалыпты жағдай): Android-ты іске қосыңыз, Параметрлер → Зертхана ашыңыз, Magisk root қосыңыз және Magisk-пен жамау бір рет басыңыз. WinDroid ресми Magisk қолданбасын өзі жүктейді, орнатады және ramdisk-ті өзі жамайды — Magisk қолданбасында қадам жоқ. Журнал жамалған ramdisk сақталды десе, Android-ты қайта іске қосыңыз: root қосулы, журнал Magisk нұсқасын растайды. Содан кейін Зертхана ауыстырғышы root-ты қосып-өшіреді; өшірулі түпнұсқа ramdisk жүктейді.\n\nАвтоматты жамау сәтсіз болса: WinDroid өзі қолмен қосалқыға ауысып, Magisk ашады. Ол Android Жүктеулер қалтасына екі файл салып қойды: /sdcard/Download/boot.img және /sdcard/Download/ramdisk.img. Magisk-те Орнату басыңыз → Файлды таңдап жамау → boot.img таңдаңыз → Бастау. ramdisk.img таңдамаңыз: эмулятор ramdisk-і шикі қысылған мұрағат, boot бейнесі емес, Magisk оны Unable to unpack boot image деп қабылдамайды. boot.img — Magisk жамай алуы үшін boot бейнесі болып оралған сол ramdisk. Magisk аяқтағанда WinDroid magisk_patched-*.img файлын Жүктеулерден өзі алады, жамалған ramdisk-ті шығарып сақтайды — Android-ты қайта іске қосу ғана керек.\n\nӘлі сәтсіз бе? Журналдың соңғы жолдарын оқыңыз: желі жоқ — Magisk жүктеу сәтсіз (онлайн қайталаңыз); Android іске қосылмаған — алдымен Android іске қосып, қайта жамаңыз. Мұнда ештеңе жүктеуді бұзбайды: нашар жамау сақтаудан бұрын қабылданбайды, өшірулі ауыстырғыш әрқашан түпнұсқаны жүктейді.\n\nЕскертпе: Magisk қайта жүктеуді (Reboot) сұраса, Android ішінде қайта жүктемеңіз. WinDroid терезесіне оралып, Android-ты қолмен тоқтатып, қайта іске қосыңыз — root дәл осы қайта іске қосумен қосылады."),
+];
+
+pub(super) static MANUAL_HI: &[(&str, &str)] = &[
+    (
+        "1. 30 सेकंड में WinDroid",
+        "WinDroid Windows के लिए एक Android सबसिस्टम है: एमुलेटर में पूरा Android 14 चलता है, Play Store के साथ और root उपलब्ध है। ऐप्स केवल WinDroid के अंदर रहते और खुलते हैं — पुराने ढंग के एमुलेटरों के उलट, आपके Windows डेस्कटॉप और Start मेनू पर शॉर्टकटों का ढेर नहीं लगता।\n\nआप केवल तीन काम करते हैं: 1) रनटाइम पैकेज एक बार तैयार करें (डाउनलोड करें या हाथ से रखें, खंड 2 देखें); 2) Android शुरू करें दबाएँ और स्थिति तैयार होने तक रुकें; 3) खोलने के लिए ऐप पर क्लिक करें, या इंस्टॉल करने के लिए APK छोड़ें। WinDroid विंडो बंद करने से एमुलेटर रुक जाता है और हर संबंधित प्रोसेस साफ़ हो जाता है — कुछ भी चलता नहीं रहता, हाथ से मारने की ज़रूरत नहीं।",
+    ),
+    (
+        "2. इंस्टॉल और पहला लॉन्च",
+        "WinDroid खुद एक ही WinDroid.exe है (कुछ MB)। असली मेहनत करने वाला रनटाइम पैकेज है (लगभग 1.35 GB: एमुलेटर + Android 14 सिस्टम इमेज)। इसे दो तरीकों में से एक से तैयार करें:\n\nविकल्प A (सुझाया गया): पहले लॉन्च पर अपनी भाषा चुनें, फिर Android रनटाइम चरण पर रनटाइम डाउनलोड करें दबाएँ। डाउनलोड फिर से जारी हो सकता है — बीच में बंद करें तो वहीं से आगे बढ़ता है जहाँ रुका था। पूरा होने पर यह अखंडता जाँचता है, सिस्टम इमेज को खुद खोलता और फैलाता है।\n\nविकल्प B: runtime.zip, या खुला हुआ runtime फ़ोल्डर, WinDroid.exe के पास रखकर फिर से जाँचें दबाएँ। पुराने WinDroid से आ रहे हैं? कुछ तैयार करने की ज़रूरत नहीं: पुराना रनटाइम और Android डेटा अपने आप मिलकर फिर इस्तेमाल हो जाते हैं, इंस्टॉल किए ऐप्स साथ आ जाते हैं।\n\nपहला सेटअप कुछ मिनट लेता है (3 GB सिस्टम इमेज खोलना और फैलाना)। यह एक बार की लागत है; बाद के बूट एक मिनट से कम लेते हैं।",
+    ),
+    (
+        "3. रोज़ का इस्तेमाल",
+        "शुरू करें: Android शुरू करें दबाएँ, या बस किसी ऐप पर क्लिक करें (पहले Android बूट होता है, फिर ऐप खुलता है)। स्थिति रनटाइम तैयार कहे तो ऐप्स पेज सब कुछ दिखाता है — सिस्टम ऐप्स (Chrome, Play Store, सेटिंग्स) भी असली नामों और असली आइकनों के साथ। पहली टाइल डिफ़ॉल्ट लॉन्चर Lawnchair (ओपन सोर्स) है; Android होम स्क्रीन के लिए उस पर क्लिक करें।\n\nऐप्स इंस्टॉल करें: APK फ़ाइल WinDroid विंडो पर कहीं भी छोड़ें, या APK इंस्टॉल करें पेज पर APK फ़ाइल चुनें इस्तेमाल करें। ज़रूरत पड़े तो Android अपने आप बूट होता है, और इंस्टॉल के बाद ऐप सूची रीफ़्रेश हो जाती है।\n\nरोकें: रोकें दबाएँ, या WinDroid विंडो बंद करें। एमुलेटर, QEMU और adb प्रोसेस सब साफ़ हो जाते हैं।\n\nखोजें: ऐप्स पेज का खोज बॉक्स नाम या पैकेज से छाँटता है।",
+    ),
+    (
+        "4. रनटाइम पैकेज: डाउनलोड, सत्यापन, मरम्मत",
+        "डाउनलोड में समय क्यों लगता है: पैकेज GitHub से लगभग 1.35 GB है। इंटरफ़ेस प्रतिशत और गति दिखाता है। नेटवर्क टूट जाए तो अधूरा डाउनलोड रखा रहता है और अगली कोशिश फिर से शुरू होने के बजाय आगे बढ़ती है।\n\nसत्यापन: डाउनलोड के बाद WinDroid हर हिस्से को आधिकारिक आकार और SHA-256 से जाँचता है। जो हिस्सा विफल हो वह कभी खोला नहीं जाता — आपसे फिर डाउनलोड करने को कहा जाता है। खोलने के बाद यह यह भी जाँचता है कि सिस्टम इमेज पूरी फैल गई है, तभी रनटाइम को तैयार कहता है। अधूरे इंस्टॉल की बूट गलतियाँ नहीं।\n\nअपना URL: सेटिंग्स → रनटाइम और वातावरण → रनटाइम डाउनलोड URL। खाली का मतलब आधिकारिक GitHub Release है; runtime.zip का सीधा लिंक भी चलेगा।\n\nमरम्मत: रनटाइम खराब हो या सेटअप रुक गया हो, तो अगला लॉन्च इसे पकड़कर क्रैश-लूप के बजाय फिर डाउनलोड / फिर जाँच का प्रस्ताव देता है। हाथ से मरम्मत: exe के पास वाला runtime फ़ोल्डर मिटाकर फिर डाउनलोड करें।",
+    ),
+    (
+        "5. सेटिंग्स गाइड",
+        "सेटिंग्स में चार समूह हैं; ऊपर का खोज बॉक्स कीवर्ड से विकल्प ढूँढता है:\n\nरनटाइम और वातावरण: रनटाइम स्थिति और स्थान, फिर से जाँचें, रनटाइम डाउनलोड करें, डाउनलोड URL; एमुलेटर छोटा करके शुरू करें Android विंडो को तब तक छिपाए रखता है जब तक आप किसी ऐप पर क्लिक न करें।\n\nप्रदर्शन और संसाधन: GPU रेंडरिंग (host सबसे तेज़ है; काली तस्वीर → swangle/software), मेमोरी, CPU कोर। बदलाव Android रीस्टार्ट करने के बाद लागू होते हैं। 4 GB मेमोरी अच्छी शुरुआत है; आपके PC में बहुत हो तो 8 GB दें।\n\nडिस्प्ले: रिज़ॉल्यूशन (घनत्व अपने आप बदलता है, टेक्स्ट पढ़ने योग्य रहता है), अधिकतम फ़ॉन्ट, थीम (गरम धूप / गहरी रात / ऑटो), इंटरफ़ेस भाषा, सेटअप फिर से चलाएँ।\n\nलैब: Magisk एक-क्लिक root और साझा फ़ोल्डर जैसी प्रयोगात्मक सुविधाएँ, अगले संस्करणों में आ रही हैं।",
+    ),
+    (
+        "6. थीम और भाषाएँ",
+        "केवल दो थीम: गरम धूप (हल्की) और गहरी रात (गहरी)। डिफ़ॉल्ट रूप से ये आपकी घड़ी के साथ बदलती हैं (07:00–19:00 गरम धूप, बाकी समय गहरी रात); हाथ से चुनने के लिए सेटिंग्स → डिस्प्ले में ऑटो बंद करें।\n\n15 इंटरफ़ेस भाषाएँ: English, 中文， Deutsch, Español, Français, Português, Русский, Italiano, ئۇيغۇرچە, বাংলা, हिन्दी, Bahasa Melayu, Қазақша, قازاقشا, العربية। सेटअप के चरण 1 में एक चुनें, या सेटिंग्स → डिस्प्ले → भाषा में कभी भी बदलें; तुरंत लागू होती है। अरबी, उइगुर और कज़ाख (अरबी लिपि) दाएँ-से-बाएँ हैं: पूरी बनावट आईने जैसी पलट जाती है — साइडबार दाएँ, टेक्स्ट दाएँ संरेखित।",
+    ),
+    (
+        "7. तस्वीर और प्रदर्शन",
+        "सहजता GPU रेंडरिंग के host इस्तेमाल करने पर निर्भर है (आपका असली ग्राफ़िक्स कार्ड)। लॉग की असली-रेंडरर पंक्ति आपके GPU का नाम ले (जैसे RTX 4060) तो आप ठीक हैं; SwiftShader/lavapipe का मतलब CPU सॉफ़्टवेयर रेंडरिंग है और यह अटकता लगेगा — WinDroid दूसरे बैकएंड अपने आप फिर आज़माता है, और आप सेटिंग्स में GPU रेंडरिंग हाथ से भी बदल सकते हैं।\n\nऊँचा रिज़ॉल्यूशन ज़्यादा GPU खाता है। 1080×1920 डिफ़ॉल्ट है; 720×1280 फिर भी साफ़ दिखता है और कमज़ोर PC पर ज़्यादा सहज चलता है। टेक्स्ट बहुत छोटा है? अधिकतम फ़ॉन्ट चालू करें — हर बूट पर Android फ़ॉन्ट आकार अधिकतम हो जाता है।\n\nधीमे बूट: हार्डवेयर त्वरण जाँचें। Intel VT-x / AMD SVM BIOS में चालू होने चाहिए, और Windows Hypervisor Platform Windows सुविधाओं में चालू (बदलने के बाद रीस्टार्ट करें)। त्वरण के बिना भी चलता है, बस कई गुना धीमा।",
+    ),
+    (
+        "8. समस्या निवारण: जो ऐप्स इंस्टॉल नहीं होते",
+        "लॉग विफलता का कारण बताता है; यहाँ मिलाएँ:\n\nINSTALL_FAILED_NO_MATCHING_ABIS: ऐप में केवल ARM लाइब्रेरी हैं। इमेज में ARM अनुवाद शामिल है, इसलिए 64-बिट ARM ऐप्स आम तौर पर इंस्टॉल हो जाते हैं; शुद्ध 32-बिट ARM ऐप्स नहीं हो सकते — 64-बिट बिल्ड खोजें।\n\nINSTALL_FAILED_UPDATE_INCOMPATIBLE / हस्ताक्षर मेल नहीं खाता: पहले Android के अंदर पुराना संस्करण हटाएँ।\n\nINSTALL_FAILED_VERSION_DOWNGRADE: नया संस्करण इंस्टॉल है; घटाने से पहले हटाएँ।\n\nINSTALL_FAILED_INSUFFICIENT_STORAGE: Android में जगह खत्म — ऐप्स हटाएँ या डिस्क जगह खाली करें।\n\nINSTALL_PARSE_FAILED_NO_CERTIFICATES / INVALID_APK: APK खराब या अधूरा है — ताज़ा प्रति लें।\n\nइंस्टॉल ठीक होता है पर लॉन्च पर क्रैश: आम तौर पर 32-बिट ARM ऐप (पुराने WeChat बिल्ड) जो 64-बिट इमेज पर 32-बिट लाइब्रेरी नहीं लोड कर सकता — 64-बिट APK इंस्टॉल करें। कुछ ऐप्स एमुलेटर पहचानकर कहीं भी चलने से मना कर देते हैं; यह सीमा है, बग नहीं।",
+    ),
+    (
+        "9. समस्या निवारण: बूट और कनेक्शन",
+        "शुरू हो रहा है पर अटका है: पहला बूट इमेज फैलाता और डेटा शुरू करता है, कुछ मिनट सामान्य है। दस मिनट से ज़्यादा हो तो लॉग खोलें, आखिरी पंक्तियाँ पढ़ें और लेखक को भेजें।\n\nadb offline / unauthorized दिखाता है: आम तौर पर पुराने स्नैपशॉट की बासी प्राधिकरण स्थिति। WinDroid बूट से पहले प्राधिकरण तैयार करता है, इसलिए USB डिबगिंग की अनुमति वाला डायलॉग एमुलेटर में कभी नहीं आता — उसे खोजने न जाएँ। ক্রমাগত offline: रनटाइम रोककर फिर शुरू करें; आखिरी उपाय, ताज़ा Android डेटा के लिए %APPDATA%\\windroid\\avd मिटाएँ (ऐप्स फिर इंस्टॉल करने पड़ेंगे)।\n\nएमुलेटर पहले से चल रहा है / वही AVD: पुराना प्रोसेस बाहर नहीं निकला। WinDroid बंद करें, कुछ सेकंड रुकें, फिर खोलें; या Task Manager में emulator.exe, qemu-system-x86_64.exe और adb.exe खत्म करें। पुराना WinDroid कभी साथ न चलाएँ — दोनों एक ही Android डेटा सेट साझा करते हैं और लड़ेंगे।\n\nविंडो स्क्रीन से बाहर या हमेशा ऊपर: WinDroid एमुलेटर विंडो को अपने आप स्क्रीन पर वापस खींचता है और सबसे-ऊपर हटाता है। बूट पर छिपाए रखने के लिए सेटिंग्स में एमुलेटर छोटा करके शुरू करें चालू करें।",
+    ),
+    (
+        "10. समस्या निवारण: तस्वीर, आवाज़, कैमरा",
+        "काली या बिगड़ी तस्वीर: सेटिंग्स → प्रदर्शन और संसाधन → GPU रेंडरिंग, swangle फिर software आज़माएँ, Android रीस्टार्ट करें। बहुत पुराने GPU ड्राइवर भी यह करते हैं — विक्रेता की साइट से अपडेट करें।\n\nआवाज़ नहीं: जाँचें कि Windows आउटपुट डिवाइस बंद न हो और Android मीडिया वॉल्यूम शून्य न हो। ऑडियो दोनों तरफ काम करता है (स्पीकर + माइक्रोफ़ोन); कोई ऐप खामोशी रिकॉर्ड करे तो Android के अंदर उसकी माइक्रोफ़ोन अनुमति जाँचें।\n\nकैमरा: डिफ़ॉल्ट रूप से आभासी दृश्य कैमरा — ऐप्स उसे खोलकर परीक्षण पैटर्न देखते हैं। असली वेबकैम लैब सुविधाओं के साथ आएगा।\n\nसंपर्क प्रोसेस त्रुटि (android.process.acore बार-बार रुकता है): WinDroid बूट के बाद इसे अपने आप पकड़कर ठीक करता है; हाथ से डेटा साफ़ करने की ज़रूरत नहीं।",
+    ),
+    (
+        "11. डेटा और फ़ोल्डर",
+        "Android डेटा (इंस्टॉल किए ऐप्स, खाते, फ़ाइलें) %APPDATA%\\windroid\\avd में रहता है, सेटिंग्स पास की rust-settings.json में, और कच्चा एमुलेटर लॉग %APPDATA%\\windroid\\rust-emulator.log में। रनटाइम WinDroid.exe के पास वाले runtime फ़ोल्डर में है।\n\nबैकअप: avd फ़ोल्डर कॉपी करें और आपने सारा Android डेटा बचा लिया। PC बदलना: WinDroid.exe, runtime फ़ोल्डर और avd फ़ोल्डर साथ कॉपी करें।\n\nअनइंस्टॉल: WinDroid.exe और runtime फ़ोल्डर मिटाएँ; Android डेटा भी हटाने के लिए %APPDATA%\\windroid मिटाएँ। रजिस्ट्री में कोई बचा-खुचा नहीं, कोई बैकग्राउंड सेवा नहीं।",
+    ),
+    (
+        "12. मदद पाना",
+        "लॉग रिपोर्ट को उपयोगी बनाते हैं: नीचे दाएँ लॉग खोलकर उसका स्क्रीनशॉट लें, या %APPDATA%\\windroid\\rust-emulator.log भेजें। तीन बातें कहें: आपने क्या क्लिक किया, आपने क्या देखा, आपने क्या उम्मीद की।\n\nमाध्यम: वेबसाइट windroid.us.ci, sayyidlan/WinDroid पर GitHub Issues, और Discord समुदाय (लिंक वेबसाइट के फ़ुटर में)। WinDroid ओपन सोर्स, मुफ़्त और विज्ञापन-मुक्त है, लेखक के खाली समय में संभाला जाता है — जवाब में कुछ समय लग सकता है।",
+    ),
+    ("13. Magisk root: स्वचालित और मैनुअल विकल्प", "स्वचालित (सामान्य स्थिति): Android शुरू करें, सेटिंग्स → लैब खोलें, Magisk root चालू करें और Magisk से पैच करें एक बार टैप करें। WinDroid आधिकारिक Magisk ऐप डाउनलोड करता है, इंस्टॉल करता है और ramdisk खुद पैच करता है — Magisk ऐप में कोई कदम नहीं। जब लॉग कहे पैच किया ramdisk सहेजा गया, Android फिर शुरू करें: root चालू है और लॉग Magisk संस्करण की पुष्टि करता है। फिर लैब स्विच root चालू-बंद करता है; बंद होने पर मूल ramdisk बूट होता है।\n\nस्वचालित पैच विफल हो तो: WinDroid खुद मैनुअल विकल्प पर जाता है और Magisk खोलता है। उसने Android के Download फ़ोल्डर में दो फ़ाइलें रख दी हैं: /sdcard/Download/boot.img और /sdcard/Download/ramdisk.img। Magisk में इंस्टॉल टैप करें → फ़ाइल चुनें और पैच करें → boot.img चुनें → शुरू करें। ramdisk.img न चुनें: एमुलेटर ramdisk कच्चा संपीड़ित अभिलेख है, बूट छवि नहीं, और Magisk उसे Unable to unpack boot image कहकर अस्वीकार करता है। boot.img वही ramdisk है जो बूट छवि के रूप में लिपटा है ताकि Magisk पैच कर सके। Magisk खत्म करे तो WinDroid magisk_patched-*.img Download से खुद लेता है, पैच किया ramdisk निकालकर सहेजता है — बस Android फिर शुरू करें।\n\nफिर भी विफल? लॉग की आखिरी पंक्तियाँ पढ़ें: नेटवर्क नहीं मतलब Magisk डाउनलोड विफल (ऑनलाइन फिर कोशिश); Android शुरू नहीं मतलब पहले Android शुरू करके फिर पैच करें। यहाँ कुछ बूट नहीं तोड़ सकता: खराब पैच सहेजने से पहले अस्वीकार होता है, और स्विच बंद हमेशा मूल बूट करता है।\n\nनोट: Magisk रीबूट (Reboot) कहे तो Android के अंदर रीबूट न करें। WinDroid विंडो पर वापस जाकर Android को मैन्युअल रूप से रोकें, फिर फिर शुरू करें — यही रीस्टार्ट root चालू करता है।"),
+];
+
+pub(super) static MANUAL_BN: &[(&str, &str)] = &[
+    (
+        "1. 30 সেকেন্ডে WinDroid",
+        "WinDroid হলো Windows-এর জন্য একটি Android সাবসিস্টেম: এমুলেটরে পূর্ণ Android 14 চলে, Play Store সহ এবং root পাওয়া যায়। অ্যাপ শুধু WinDroid-এর ভেতরেই থাকে ও খোলে — পুরনো ধাঁচের এমুলেটরের মতো আপনার Windows ডেস্কটপ ও Start মেনুতে শর্টকাটের স্তূপ জমে না।\n\nআপনি মাত্র তিনটি কাজ করেন: 1) রানটাইম প্যাকেজ একবার প্রস্তুত করুন (ডাউনলোড করুন বা হাতে রাখুন, 2 নম্বর অংশ দেখুন); 2) Android শুরু করুন চাপুন এবং অবস্থা প্রস্তুত হওয়া পর্যন্ত অপেক্ষা করুন; 3) খুলতে অ্যাপে ক্লিক করুন, অথবা ইনস্টল করতে APK ফেলুন। WinDroid উইন্ডো বন্ধ করলে এমুলেটর থামে এবং সংশ্লিষ্ট সব প্রসেস পরিষ্কার হয় — কিছুই চলতে থাকে না, হাতে মারতে হয় না।",
+    ),
+    (
+        "2. ইনস্টল ও প্রথম চালু",
+        "WinDroid নিজে একটি মাত্র WinDroid.exe (কয়েক MB)। আসল পরিশ্রমী হলো রানটাইম প্যাকেজ (প্রায় 1.35 GB: এমুলেটর + Android 14 সিস্টেম ইমেজ)। দুটি উপায়ের একটিতে প্রস্তুত করুন:\n\nবিকল্প A (সুপারিশ করা): প্রথম চালুতে আপনার ভাষা বেছে নিন, তারপর Android রানটাইম ধাপে রানটাইম ডাউনলোড করুন চাপুন। ডাউনলোড আবার শুরু করা যায় — মাঝপথে বন্ধ করলে যেখানে থেমেছিল সেখান থেকেই এগোয়। শেষ হলে এটি অখণ্ডতা যাচাই করে, সিস্টেম ইমেজ নিজে খোলে ও ছড়ায়।\n\nবিকল্প B: runtime.zip, অথবা খোলা runtime ফোল্ডার, WinDroid.exe-এর পাশে রেখে আবার যাচাই করুন চাপুন। পুরনো WinDroid থেকে আসছেন? কিছুই প্রস্তুত করতে হবে না: পুরনো রানটাইম ও Android ডেটা নিজে থেকে পাওয়া যায় ও আবার ব্যবহৃত হয়, ইনস্টল করা অ্যাপ সঙ্গে চলে আসে।\n\nপ্রথম সেটআপে কয়েক মিনিট লাগে (3 GB সিস্টেম ইমেজ খোলা ও ছড়ানো)। এটি একবারের খরচ; পরের বুটে এক মিনিটের কম লাগে।",
+    ),
+    (
+        "3. প্রতিদিনের ব্যবহার",
+        "শুরু: Android শুরু করুন চাপুন, অথবা যেকোনো অ্যাপে ক্লিক করুন (আগে Android বুট হয়, তারপর অ্যাপ খোলে)। অবস্থা রানটাইম প্রস্তুত বললে অ্যাপস পৃষ্ঠায় সবকিছু তালিকাভুক্ত হয় — সিস্টেম অ্যাপও (Chrome, Play Store, সেটিংস) আসল নাম ও আসল আইকনসহ। প্রথম টাইলটি ডিফল্ট লঞ্চার Lawnchair (ওপেন সোর্স); Android হোম স্ক্রিনের জন্য তাতে ক্লিক করুন।\n\nঅ্যাপ ইনস্টল: APK ফাইল WinDroid উইন্ডোর যেকোনো জায়গায় ফেলুন, অথবা APK ইনস্টল করুন পৃষ্ঠায় APK ফাইল বেছে নিন ব্যবহার করুন। দরকার হলে Android নিজে বুট হয়, এবং ইনস্টলের পর অ্যাপের তালিকা রিফ্রেশ হয়।\n\nথামানো: থামান চাপুন, অথবা WinDroid উইন্ডো বন্ধ করুন। এমুলেটর, QEMU ও adb প্রসেস সব পরিষ্কার হয়।\n\nখোঁজা: অ্যাপস পৃষ্ঠার খোঁজার বাক্স নাম বা প্যাকেজ দিয়ে ছাঁকে।",
+    ),
+    (
+        "4. রানটাইম প্যাকেজ: ডাউনলোড, যাচাই, মেরামত",
+        "ডাউনলোডে সময় লাগে কেন: প্যাকেজটি GitHub থেকে প্রায় 1.35 GB। ইন্টারফেস শতাংশ ও গতি দেখায়। নেটওয়ার্ক ছিন্ন হলে আংশিক ডাউনলোড থেকে যায় এবং পরের চেষ্টা নতুন করে শুরু না হয়ে এগিয়ে যায়।\n\nযাচাই: ডাউনলোডের পর WinDroid প্রতিটি অংশ অফিসিয়াল আকার ও SHA-256 দিয়ে যাচাই করে। যে অংশ ব্যর্থ হয় তা কখনো খোলা হয় না — আপনাকে আবার ডাউনলোড করতে বলা হয়। খোলার পর এটি এও যাচাই করে যে সিস্টেম ইমেজ পুরোপুরি ছড়িয়েছে, তারপরই রানটাইমকে প্রস্তুত বলে। আধা-ইনস্টলের বুট ত্রুটি নেই।\n\nনিজের URL: সেটিংস → রানটাইম ও পরিবেশ → রানটাইম ডাউনলোড URL। খালি মানে অফিসিয়াল GitHub Release; runtime.zip-এর সরাসরি লিংকও চলবে।\n\nমেরামত: রানটাইম নষ্ট হলে বা সেটআপ বাধাপ্রাপ্ত হলে, পরের চালু তা ধরে ক্র্যাশ-লুপের বদলে আবার ডাউনলোড / আবার যাচাইয়ের প্রস্তাব দেয়। হাতে মেরামত: exe-এর পাশের runtime ফোল্ডার মুছে আবার ডাউনলোড করুন।",
+    ),
+    (
+        "5. সেটিংস নির্দেশিকা",
+        "সেটিংসে চারটি দল আছে; উপরের খোঁজার বাক্স কীওয়ার্ড দিয়ে বিকল্প খুঁজে পায়:\n\nরানটাইম ও পরিবেশ: রানটাইমের অবস্থা ও অবস্থান, আবার যাচাই করুন, রানটাইম ডাউনলোড করুন, ডাউনলোড URL; এমুলেটর ছোট করে শুরু করুন Android উইন্ডোকে আপনি অ্যাপে ক্লিক না করা পর্যন্ত লুকিয়ে রাখে।\n\nপারফরম্যান্স ও রিসোর্স: GPU রেন্ডারিং (host সবচেয়ে দ্রুত; কালো ছবি → swangle/software), মেমরি, CPU কোর। পরিবর্তন Android রিস্টার্ট করার পর কার্যকর হয়। 4 GB মেমরি ভালো শুরু; আপনার PC-তে প্রচুর থাকলে 8 GB দিন।\n\nডিসপ্লে: রেজোলিউশন (ঘনত্ব নিজে বদলায়, লেখা পড়া যায় এমন থাকে), সর্বোচ্চ ফন্ট, থিম (উষ্ণ রোদ / গভীর রাত / অটো), ইন্টারফেসের ভাষা, সেটআপ আবার চালান।\n\nল্যাব: Magisk এক-ক্লিক root ও শেয়ার করা ফোল্ডারের মতো পরীক্ষামূলক সুবিধা, পরের সংস্করণে আসছে।",
+    ),
+    (
+        "6. থিম ও ভাষা",
+        "মাত্র দুটি থিম: উষ্ণ রোদ (হালকা) ও গভীর রাত (গাঢ়)। ডিফল্টভাবে এগুলো আপনার ঘড়ির সঙ্গে বদলায় (07:00–19:00 উষ্ণ রোদ, বাকি সময় গভীর রাত); হাতে বেছে নিতে সেটিংস → ডিসপ্লে-তে অটো বন্ধ করুন।\n\n15টি ইন্টারফেসের ভাষা: English, 中文， Deutsch, Español, Français, Português, Русский, Italiano, ئۇيغۇرچە, বাংলা, हिन्दी, Bahasa Melayu, Қазақша, قازاقشا, العربية। সেটআপের 1 নম্বর ধাপে একটি বেছে নিন, অথবা সেটিংস → ডিসপ্লে → ভাষা-তে যেকোনো সময় বদলান; সঙ্গে সঙ্গে কার্যকর হয়। আরবি, উইঘুর ও কাজাখ (আরবি লিপি) ডান-থেকে-বাম: পুরো সাজানো আয়নার মতো উল্টে যায় — সাইডবার ডানে, লেখা ডানে সাজানো।",
+    ),
+    (
+        "7. ছবি ও পারফরম্যান্স",
+        "মসৃণতা নির্ভর করে GPU রেন্ডারিং host ব্যবহার করার উপর (আপনার আসল গ্রাফিক্স কার্ড)। লগের আসল-রেন্ডারার লাইন আপনার GPU-র নাম বললে (যেমন RTX 4060), আপনি ঠিক আছেন; SwiftShader/lavapipe মানে CPU সফটওয়্যার রেন্ডারিং এবং তা আটকানো মনে হবে — WinDroid অন্য ব্যাকএন্ড নিজে আবার চেষ্টা করে, এবং আপনি সেটিংসে GPU রেন্ডারিং হাতেও বদলাতে পারেন।\n\nবেশি রেজোলিউশনে বেশি GPU খরচ হয়। 1080×1920 ডিফল্ট; 720×1280 তবু পরিষ্কার দেখায় এবং দুর্বল PC-তে বেশি মসৃণ চলে। লেখা খুব ছোট? সর্বোচ্চ ফন্ট চালু করুন — প্রতি বুটে Android ফন্টের আকার সর্বোচ্চ হয়ে যায়।\n\nধীর বুট: হার্ডওয়্যার ত্বরণ যাচাই করুন। Intel VT-x / AMD SVM BIOS-এ চালু থাকতে হবে, এবং Windows Hypervisor Platform Windows সুবিধায় চালু থাকতে হবে (বদলানোর পর রিস্টার্ট করুন)। ত্বরণ ছাড়াও চলে, শুধু কয়েক গুণ ধীর।",
+    ),
+    (
+        "8. সমস্যা সমাধান: যে অ্যাপ ইনস্টল হয় না",
+        "লগ ব্যর্থতার কারণ বলে; এখানে মেলান:\n\nINSTALL_FAILED_NO_MATCHING_ABIS: অ্যাপে শুধু ARM লাইব্রেরি আছে। ইমেজে ARM অনুবাদ অন্তর্ভুক্ত, তাই 64-বিট ARM অ্যাপ সাধারণত ইনস্টল হয়; খাঁটি 32-বিট ARM অ্যাপ পারে না — 64-বিট বিল্ড খুঁজুন।\n\nINSTALL_FAILED_UPDATE_INCOMPATIBLE / স্বাক্ষর মেলে না: আগে Android-এর ভেতরে পুরনো সংস্করণ সরান।\n\nINSTALL_FAILED_VERSION_DOWNGRADE: নতুন সংস্করণ ইনস্টল আছে; নামানোর আগে সরান।\n\nINSTALL_FAILED_INSUFFICIENT_STORAGE: Android-এ জায়গা শেষ — অ্যাপ সরান বা ডিস্কের জায়গা খালি করুন।\n\nINSTALL_PARSE_FAILED_NO_CERTIFICATES / INVALID_APK: APK নষ্ট বা অসম্পূর্ণ — নতুন কপি নিন।\n\nইনস্টল ঠিক হয় কিন্তু চালুতে ক্র্যাশ করে: সাধারণত 32-বিট ARM অ্যাপ (পুরনো WeChat বিল্ড) যা 64-বিট ইমেজে 32-বিট লাইব্রেরি লোড করতে পারে না — 64-বিট APK ইনস্টল করুন। কিছু অ্যাপ এমুলেটর শনাক্ত করে কোথাও চলতে অস্বীকার করে; এটি সীমাবদ্ধতা, বাগ নয়।",
+    ),
+    (
+        "9. সমস্যা সমাধান: বুট ও সংযোগ",
+        "শুরু হচ্ছে-তে আটকে আছে: প্রথম বুট ইমেজ ছড়ায় ও ডেটা শুরু করে, কয়েক মিনিট স্বাভাবিক। দশ মিনিটের বেশি হলে লগ খুলুন, শেষ লাইনগুলো পড়ুন এবং লেখককে পাঠান।\n\nadb offline / unauthorized দেখায়: সাধারণত পুরনো স্ন্যাপশটের বাসি অনুমোদনের অবস্থা। WinDroid বুটের আগে অনুমোদন প্রস্তুত করে, তাই USB ডিবাগিং অনুমতির ডায়ালগ এমুলেটরে কখনো আসে না — তা খুঁজতে যাবেন না। ক্রমাগত offline: রানটাইম থামিয়ে আবার শুরু করুন; শেষ উপায়, নতুন Android ডেটার জন্য %APPDATA%\\windroid\\avd মুছুন (অ্যাপ আবার ইনস্টল করতে হবে)।\n\nএমুলেটর ইতিমধ্যে চলছে / একই AVD: পুরনো প্রসেস বের হয়নি। WinDroid বন্ধ করুন, কয়েক সেকেন্ড অপেক্ষা করুন, আবার খুলুন; অথবা Task Manager-এ emulator.exe, qemu-system-x86_64.exe ও adb.exe শেষ করুন। পুরনো WinDroid কখনো একসঙ্গে চালাবেন না — দুটোই একই Android ডেটা সেট ভাগ করে এবং লড়াই করবে।\n\nউইন্ডো স্ক্রিনের বাইরে বা সবসময় উপরে: WinDroid এমুলেটর উইন্ডোকে নিজে স্ক্রিনে টেনে আনে ও সবচেয়ে-উপরে সরিয়ে দেয়। বুটে লুকিয়ে রাখতে সেটিংসে এমুলেটর ছোট করে শুরু করুন চালু করুন।",
+    ),
+    (
+        "10. সমস্যা সমাধান: ছবি, শব্দ, ক্যামেরা",
+        "কালো বা বিকৃত ছবি: সেটিংস → পারফরম্যান্স ও রিসোর্স → GPU রেন্ডারিং, swangle তারপর software চেষ্টা করুন, Android রিস্টার্ট করুন। খুব পুরনো GPU ড্রাইভারও এটি ঘটায় — বিক্রেতার সাইট থেকে আপডেট করুন।\n\nশব্দ নেই: যাচাই করুন Windows আউটপুট ডিভাইস নীরব নয় এবং Android মিডিয়া ভলিউম শূন্য নয়। অডিও দুই দিকেই কাজ করে (স্পিকার + মাইক্রোফোন); কোনো অ্যাপ নীরবতা রেকর্ড করলে Android-এর ভেতরে তার মাইক্রোফোন অনুমতি যাচাই করুন।\n\nক্যামেরা: ডিফল্টভাবে ভার্চুয়াল দৃশ্য ক্যামেরা — অ্যাপ তা খুলে পরীক্ষার প্যাটার্ন দেখে। আসল ওয়েবক্যাম ল্যাব সুবিধার সঙ্গে আসবে।\n\nযোগাযোগ প্রসেসের ত্রুটি (android.process.acore বারবার থামে): WinDroid বুটের পর এটি নিজে ধরে মেরামত করে; হাতে ডেটা পরিষ্কার করতে হয় না।",
+    ),
+    (
+        "11. ডেটা ও ফোল্ডার",
+        "Android ডেটা (ইনস্টল করা অ্যাপ, অ্যাকাউন্ট, ফাইল) %APPDATA%\\windroid\\avd-তে থাকে, সেটিংস পাশের rust-settings.json-এ, এবং কাঁচা এমুলেটর লগ %APPDATA%\\windroid\\rust-emulator.log-এ। রানটাইম WinDroid.exe-এর পাশের runtime ফোল্ডারে আছে।\n\nব্যাকআপ: avd ফোল্ডার কপি করুন আর আপনি সব Android ডেটা সংরক্ষণ করেছেন। PC বদলানো: WinDroid.exe, runtime ফোল্ডার ও avd ফোল্ডার একসঙ্গে কপি করুন।\n\nআনইনস্টল: WinDroid.exe ও runtime ফোল্ডার মুছুন; Android ডেটাও সরাতে %APPDATA%\\windroid মুছুন। রেজিস্ট্রিতে কোনো অবশেষ নেই, কোনো ব্যাকগ্রাউন্ড সেবা নেই।",
+    ),
+    (
+        "12. সাহায্য পাওয়া",
+        "লগ রিপোর্টকে কাজের করে: নিচে ডানে লগ খুলে তার স্ক্রিনশট নিন, অথবা %APPDATA%\\windroid\\rust-emulator.log পাঠান। তিনটি কথা বলুন: আপনি কী ক্লিক করেছেন, আপনি কী দেখেছেন, আপনি কী আশা করেছিলেন।\n\nমাধ্যম: ওয়েবসাইট windroid.us.ci, sayyidlan/WinDroid-এ GitHub Issues, এবং Discord সম্প্রদায় (লিংক ওয়েবসাইটের ফুটারে)। WinDroid ওপেন সোর্স, বিনামূল্যে ও বিজ্ঞাপনমুক্ত, লেখকের অবসর সময়ে রক্ষণাবেক্ষণ হয় — উত্তরে কিছু সময় লাগতে পারে।",
+    ),
+    ("13. Magisk root: স্বয়ংক্রিয় এবং ম্যানুয়াল বিকল্প", "স্বয়ংক্রিয় (সাধারণ ক্ষেত্র): Android শুরু করুন, সেটিংস → ল্যাব খুলুন, Magisk root চালু করুন এবং Magisk দিয়ে প্যাচ করুন একবার ট্যাপ করুন। WinDroid অফিসিয়াল Magisk অ্যাপ ডাউনলোড করে, ইনস্টল করে এবং ramdisk নিজে প্যাচ করে — Magisk অ্যাপে কোনো ধাপ নেই। লগ যখন বলবে প্যাচ করা ramdisk সংরক্ষিত, Android আবার শুরু করুন: root চালু, লগ Magisk সংস্করণ নিশ্চিত করে। তারপর ল্যাব সুইচ root চালু-বন্ধ করে; বন্ধ থাকলে আসল ramdisk বুট হয়।\n\nস্বয়ংক্রিয় প্যাচ ব্যর্থ হলে: WinDroid নিজে ম্যানুয়াল বিকল্পে যায় এবং Magisk খোলে। এটি Android-এর Download ফোল্ডারে দুটি ফাইল রেখেছে: /sdcard/Download/boot.img এবং /sdcard/Download/ramdisk.img। Magisk-এ ইনস্টল ট্যাপ করুন → ফাইল নির্বাচন করে প্যাচ করুন → boot.img বেছে নিন → শুরু করুন। ramdisk.img বেছে নেবেন না: এমুলেটর ramdisk কাঁচা সংকুচিত আর্কাইভ, বুট ছবি নয়, Magisk Unable to unpack boot image বলে প্রত্যাখ্যান করে। boot.img একই ramdisk বুট ছবি হিসেবে মোড়ানো যাতে Magisk প্যাচ করতে পারে। Magisk শেষ করলে WinDroid magisk_patched-*.img Download থেকে নিজে নেয়, প্যাচ করা ramdisk বের করে সংরক্ষণ করে — শুধু Android আবার শুরু করুন।\n\nতবু ব্যর্থ? লগের শেষ লাইন পড়ুন: নেটওয়ার্ক নেই মানে Magisk ডাউনলোড ব্যর্থ (অনলাইনে আবার চেষ্টা); Android শুরু হয়নি মানে আগে Android শুরু করে আবার প্যাচ করুন। এখানে কিছু বুট ভাঙতে পারে না: খারাপ প্যাচ সংরক্ষণের আগে প্রত্যাখ্যাত হয়, সুইচ বন্ধ সবসময় আসল বুট করে।\n\nনোট: Magisk রিবুট (Reboot) বললে Android-এর ভিতরে রিবুট করবেন না। WinDroid উইন্ডোতে ফিরে Android ম্যানুয়ালি থামান, তারপর আবার শুরু করুন — এই রিস্টার্টেই root চালু হয়।"),
 ];

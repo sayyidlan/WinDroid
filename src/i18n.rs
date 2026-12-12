@@ -145,7 +145,7 @@ strings_struct! {
     no_runtime_title, no_runtime_body,
     deploying_title, deploying_body,
     desktop_fallback, home_screen_sub,
-    no_apps_ready, no_apps_stopped,
+    no_apps_ready, no_apps_stopped, cached_apps_hint,
     drop_title, drop_sub, choose_apk, install_tip, drop_overlay,
     search_settings, sec_runtime, sec_performance, sec_display, sec_lab,
     runtime_status, runtime_location, runtime_not_found,
@@ -175,9 +175,22 @@ strings_struct! {
     log_deploying_start, log_read_apps_failed,
 }
 
+mod app_names;
 mod data_a;
 mod data_b;
 mod data_c;
+pub mod lab;
+mod lab_a;
+mod lab_b;
+mod lab_c;
+pub mod log;
+mod log_a;
+mod log_b;
+mod log_c;
+
+pub use app_names::{known_app_label, locale_candidates};
+pub use lab::{lab_log, lab_strings, LabStrings};
+pub use log::{fill as log_fill, log as log_strings, set_current as set_log_language};
 
 pub fn strings(lang: Lang) -> Strings {
     let raw = match lang {
@@ -251,13 +264,14 @@ fn en() -> RawStrings {
         search_apps: "Search apps",
         refresh_apps: "Refresh apps",
         no_runtime_title: "No runtime yet",
-        no_runtime_body: "WinDroid needs the Android runtime package (about 2.5 GB). Download it here — resumable and verified — or put runtime.zip / the runtime folder next to WinDroid.exe and press Check again.",
+        no_runtime_body: "WinDroid needs the Android runtime package (about 1.35 GB). Download it here — resumable and verified — or put runtime.zip / the runtime folder next to WinDroid.exe and press Check again.",
         deploying_title: "Setting up the runtime",
         deploying_body: "Unpacking and expanding the system image. The first time takes a few minutes; it becomes ready on its own, no restart needed.",
         desktop_fallback: "Home",
         home_screen_sub: "Android home screen",
         no_apps_ready: "No app list yet — press Refresh apps",
         no_apps_stopped: "Installed apps will show here after Android starts",
+        cached_apps_hint: "Cached apps — tap one to start Android and open it",
         drop_title: "Drop an APK anywhere in the window",
         drop_sub: "Release to install. Android boots automatically if needed",
         choose_apk: "Choose APK file",
@@ -300,7 +314,7 @@ fn en() -> RawStrings {
         runtime_url: "Runtime download URL",
         runtime_url_desc: "Empty = official GitHub Release. A direct link to runtime.zip also works",
         download_runtime: "Download runtime",
-        download_runtime_desc: "About 2.5 GB, resumable, verified before unpacking",
+        download_runtime_desc: "About 1.35 GB, resumable, verified before unpacking",
         log_show: "Log",
         log_hide: "Hide log",
         ob_welcome_title: "Welcome to WinDroid",
@@ -377,13 +391,14 @@ fn zh() -> RawStrings {
         search_apps: "搜索应用",
         refresh_apps: "刷新应用",
         no_runtime_title: "还没找到运行时",
-        no_runtime_body: "WinDroid 需要安卓运行时包（约 2.5 GB）。可以直接在这里下载（支持断点续传，下载完会校验），也可以把 runtime.zip 或 runtime 文件夹放到 WinDroid.exe 同一层，再点「重新检测」。",
+        no_runtime_body: "WinDroid 需要安卓运行时包（约 1.35 GB）。可以直接在这里下载（支持断点续传，下载完会校验），也可以把 runtime.zip 或 runtime 文件夹放到 WinDroid.exe 同一层，再点「重新检测」。",
         deploying_title: "正在部署运行时",
         deploying_body: "正在解压并展开系统镜像，第一次需要几分钟。部署完会自动就绪，不用重启。",
         desktop_fallback: "主屏幕",
         home_screen_sub: "安卓主屏幕",
         no_apps_ready: "还没读到应用列表，点「刷新应用」再试",
         no_apps_stopped: "启动安卓后这里会显示已安装的应用",
+        cached_apps_hint: "已缓存的应用 —— 点任意一个，安卓会自动开机并打开",
         drop_title: "把 APK 拖到窗口任意位置",
         drop_sub: "松开鼠标即可安装，安卓没启动会自动先开机",
         choose_apk: "选择 APK 文件",
@@ -426,7 +441,7 @@ fn zh() -> RawStrings {
         runtime_url: "运行时下载地址",
         runtime_url_desc: "留空 = 官方 GitHub Release；也可以填 runtime.zip 的直链",
         download_runtime: "下载运行时",
-        download_runtime_desc: "约 2.5 GB，支持断点续传，解压前会校验完整性",
+        download_runtime_desc: "约 1.35 GB，支持断点续传，解压前会校验完整性",
         log_show: "日志",
         log_hide: "收起日志",
         ob_welcome_title: "欢迎使用 WinDroid",
@@ -476,5 +491,55 @@ fn zh() -> RawStrings {
         log_still_no_runtime: "还是没找到运行时：下载一份，或把 runtime.zip 放到 WinDroid.exe 同一层再试",
         log_deploying_start: "检测到同目录运行时包，开始部署…",
         log_read_apps_failed: "读应用列表失败：{error}",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_languages_complete() {
+        for lang in Lang::ALL {
+            let t = strings(lang);
+            // Spot-check core fields are non-empty and translated.
+            for s in [
+                &t.nav_apps, &t.nav_settings, &t.status_ready,
+                &t.download_runtime, &t.theme_warm, &t.theme_dark,
+                &t.ob_language_title, &t.sec_lab,
+            ] {
+                assert!(!s.trim().is_empty(), "{lang:?} empty string");
+            }
+            assert!(t.dl_downloading.contains("{pct}"), "{lang:?}");
+            assert!(t.dl_downloading.contains("{speed}"), "{lang:?}");
+            assert!(t.log_install_failed.contains("{name}"), "{lang:?}");
+            let manual = manual(lang);
+            assert_eq!(manual.len(), 13, "{lang:?} manual sections");
+            for (title, body) in &manual {
+                assert!(title.len() > 3 && body.len() > 100, "{lang:?} {title}");
+            }
+            if lang != Lang::En {
+                assert_ne!(t.nav_settings, "Settings", "{lang:?} untranslated");
+            }
+        }
+    }
+
+    #[test]
+    fn rtl_strings_are_shaped() {
+        for lang in [Lang::Ar, Lang::Ug, Lang::KkArab] {
+            let t = strings(lang);
+            // Shaped output contains presentation forms, and no
+            // unshaped Arabic letters remain in a pure-Arabic label.
+            assert!(
+                t.nav_apps.chars().any(|c| ('\u{fb50}'..='\u{feff}').contains(&c)),
+                "{lang:?} nav_apps not shaped: {:?}",
+                t.nav_apps
+            );
+            assert!(
+                !t.nav_apps.chars().any(|c| ('\u{621}'..='\u{64a}').contains(&c)),
+                "{lang:?} nav_apps has unshaped letters: {:?}",
+                t.nav_apps
+            );
+        }
     }
 }

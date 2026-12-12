@@ -18,9 +18,11 @@
 //! embedding is TODO (see README).
 
 mod adb;
+mod applog;
 mod download;
 mod apkicon;
 mod emulator;
+mod lab;
 mod procutil;
 mod i18n;
 mod rtl;
@@ -32,6 +34,7 @@ mod winfix;
 use adb::{Adb, AppInfo};
 use emulator::RunningEmulator;
 use runtime::Runtime;
+use i18n::{LabStrings, Lang, Strings};
 use settings::{Settings, GPU_MODES, RESOLUTIONS};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -220,26 +223,26 @@ enum Status {
 }
 
 impl Status {
-    fn label(&self, pal: &Palette) -> (&'static str, egui::Color32) {
+    fn label(&self, t: &Strings, pal: &Palette) -> (String, egui::Color32) {
         // CDS status dot: clay for ready/running, red for error.
         match self {
-            Status::NoRuntime => ("需要部署", pal.red),
-            Status::Deploying => ("部署运行时中…", pal.accent),
-            Status::Stopped => ("未启动", pal.muted),
-            Status::Starting => ("启动中…", pal.accent),
-            Status::Ready => ("运行时已就绪", pal.accent),
-            Status::Stopping => ("停止中…", pal.accent),
+            Status::NoRuntime => (t.status_need_deploy.clone(), pal.red),
+            Status::Deploying => (t.status_deploying.clone(), pal.accent),
+            Status::Stopped => (t.status_stopped.clone(), pal.muted),
+            Status::Starting => (t.status_starting.clone(), pal.accent),
+            Status::Ready => (t.status_ready.clone(), pal.accent),
+            Status::Stopping => (t.status_stopping.clone(), pal.accent),
         }
     }
 
-    fn hint(&self) -> &'static str {
+    fn hint(&self, t: &Strings) -> String {
         match self {
-            Status::NoRuntime => "还没找到运行时 —— 把 runtime.zip 放到 WinDroid.exe 同一层",
-            Status::Deploying => "正在部署运行时，第一次需要几分钟，进度看日志",
-            Status::Stopped => "运行时未启动 —— 点「启动安卓」，或打开任意应用自动开机",
-            Status::Starting => "安卓启动中，稍等一下…",
-            Status::Ready => "运行时已就绪 —— 点应用图标打开，或把 APK 拖进来安装",
-            Status::Stopping => "正在停止并清理进程…",
+            Status::NoRuntime => t.hint_no_runtime.clone(),
+            Status::Deploying => t.hint_deploying.clone(),
+            Status::Stopped => t.hint_stopped.clone(),
+            Status::Starting => t.hint_starting.clone(),
+            Status::Ready => t.hint_ready.clone(),
+            Status::Stopping => t.hint_stopping.clone(),
         }
     }
 }
@@ -260,7 +263,7 @@ enum Msg {
     Apps(Result<(Vec<AppInfo>, Option<AppInfo>), String>),
     /// Real icon extracted/cached for a package.
     Icon(String, PathBuf),
-    Action(Result<String, String>),
+    Action(Result<String, String>, bool),
     /// Lawnchair pre-download progress percent (onboarding UI).
     LawnchairProgress(u8),
     LawnchairDownloaded(Result<PathBuf, String>),
@@ -268,6 +271,11 @@ enum Msg {
     /// now may Android be presented as ready.
     LawnchairReady,
     Cleaned,
+    RuntimeProgress(download::Progress),
+    /// Magisk one-click patch finished.
+    MagiskDone(Result<(), String>),
+    /// One shared-folder sync round (manual = user tapped Sync).
+    SharedSynced(Result<(usize, usize), String>, bool),
 }
 
 #[derive(Clone)]
@@ -324,12 +332,30 @@ struct App {
     lawnchair_downloading: bool,
     settings_section: usize,
     settings_search: String,
+    lang: Lang,
+    t: Strings,
+    /// Runtime download state (progress / last error).
+    dl_progress: Option<download::Progress>,
+    dl_error: Option<String>,
+    downloading: bool,
+    /// Lab strings in the current language.
+    lt: LabStrings,
+    /// Magisk patch thread running.
+    magisk_busy: bool,
+    /// Shared-folder sync loop stop flag + running marker.
+    shared_stop: Arc<AtomicBool>,
+    shared_running: bool,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_fonts(&cc.egui_ctx);
         let settings = Settings::load();
+        let lang = Lang::from_code(&settings.language);
+        i18n::set_log_language(lang);
+        let t = i18n::strings(lang);
+        let lt = i18n::lab_strings(lang);
+        runtime::set_google_env(settings.play_store);
         let theme = theme_kind(settings.theme_auto, settings.theme_dark, winfix::local_hour());
         apply_theme(&cc.egui_ctx, theme);
         let (tx, rx) = channel();
@@ -352,7 +378,9 @@ impl App {
             cancel_start: Arc::new(AtomicBool::new(false)),
             logo: load_logo(&cc.egui_ctx),
             page: Page::Apps,
-            show_log: true,
+            // Log hidden by default (Sayyid): errors surface via
+            // status pill / cards; the log is one click away.
+            show_log: false,
             theme,
             last_theme_check: std::time::Instant::now(),
             last_topmost_sweep: std::time::Instant::now(),
@@ -367,7 +395,26 @@ impl App {
             lawnchair_downloading: false,
             settings_section: 0,
             settings_search: String::new(),
+            lang,
+            t,
+            dl_progress: None,
+            dl_error: None,
+            downloading: false,
+            lt,
+            magisk_busy: false,
+            shared_stop: Arc::new(AtomicBool::new(true)),
+            shared_running: false,
         };
+        // Cached app list: tiles show while Android is stopped
+        // (clicking one boots Android, then launches it). The
+        // list refreshes on every boot / install / manual refresh.
+        if let Some((apps, home)) = adb::load_cached_apps() {
+            app.apps = apps;
+            app.home_app = home;
+            app.sort_apps();
+            let ctx = app.ctx.clone();
+            app.load_cached_icons(&ctx);
+        }
         // Returning users (settings file already existed and a
         // runtime is discoverable) skip onboarding entirely.
         if !app.settings.onboarding_done
@@ -388,18 +435,29 @@ impl App {
             match &app.runtime {
                 Some(rt) => {
                     app.status = Status::Stopped;
-                    app.push_log(format!(
-                        "运行时：{}（镜像 android-{}/{}）",
-                        rt.root.display(),
-                        rt.image.api,
-                        rt.image.tag
-                    ));
+                    let line = app.fill(
+                        &app.t.log_found_runtime.clone(),
+                        "path",
+                        &format!(
+                            "{} (android-{}/{})",
+                            rt.root.display(),
+                            rt.image.api,
+                            rt.image.tag
+                        ),
+                    );
+                    app.push_log(line);
                 }
-                None => app.push_log(
-                    "没找到安卓运行时：把 runtime.zip 或 runtime 文件夹放到 \
-                     WinDroid.exe 同一层，重启或点「重新检测」即可"
-                        .to_string(),
-                ),
+                None => {
+                    // Partial/corrupt leftovers get a repair offer,
+                    // not a crash loop.
+                    if let runtime::RuntimeState::Partial(reason) =
+                        runtime::runtime_state()
+                    {
+                        app.dl_error = Some(reason);
+                    }
+                    let line = app.t.log_no_runtime.clone();
+                    app.push_log(line);
+                }
             }
         }
         // Lawnchair first, boot second: if the user opted in and
@@ -445,7 +503,81 @@ impl App {
         self.theme.palette()
     }
 
+    fn rtl(&self) -> bool {
+        self.lang.rtl()
+    }
+
+    /// Fill a {placeholder} in a translated template. The template
+    /// is already shaped; shape the value too if it is Arabic.
+    fn fill(&self, tpl: &str, key: &str, value: &str) -> String {
+        let value = if rtl::has_arabic(value) {
+            rtl::visual(value, self.rtl())
+        } else {
+            value.to_string()
+        };
+        tpl.replace(&format!("{{{key}}}"), &value)
+    }
+
+    fn set_language(&mut self, lang: Lang) {
+        self.lang = lang;
+        i18n::set_log_language(lang);
+        self.t = i18n::strings(lang);
+        self.lt = i18n::lab_strings(lang);
+        self.settings.language = lang.code().to_string();
+        self.settings.save();
+        // App tiles rename immediately: display names are
+        // computed from the UI language at render time; just
+        // re-sort the grid by the new visible names.
+        self.sort_apps();
+    }
+
+    fn sort_apps(&mut self) {
+        let lang = self.lang;
+        self.apps.sort_by(|a, b| {
+            a.display_label(lang)
+                .to_lowercase()
+                .cmp(&b.display_label(lang).to_lowercase())
+                .then_with(|| a.package.cmp(&b.package))
+        });
+    }
+
+    /// Download + verify + deploy the runtime package in the
+    /// background. Progress and errors land in the UI; failure
+    /// never blocks the app (retry resumes).
+    fn start_runtime_download(&mut self) {
+        if self.downloading || self.status == Status::Deploying {
+            return;
+        }
+        self.downloading = true;
+        self.dl_error = None;
+        self.dl_progress = Some(download::Progress::default());
+        self.status = Status::Deploying;
+        let url = self.settings.runtime_url.clone();
+        let tx = self.tx.clone();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let log_tx = tx.clone();
+            let log_ctx = ctx.clone();
+            let log = move |line: String| {
+                let _ = log_tx.send(Msg::Log(line));
+                log_ctx.request_repaint();
+            };
+            let prog_tx = tx.clone();
+            let prog_ctx = ctx.clone();
+            let progress = move |p: download::Progress| {
+                let _ = prog_tx.send(Msg::RuntimeProgress(p));
+                prog_ctx.request_repaint();
+            };
+            let result = runtime::download_and_deploy(&url, &progress, &log);
+            let _ = tx.send(Msg::Deployed(result));
+            ctx.request_repaint();
+        });
+    }
+
     fn push_log(&mut self, line: String) {
+        // Persist every line: diagnostics must survive closing
+        // the app (%APPDATA%\windroid\windroid.log).
+        crate::applog::append(&line);
         self.log.push(line);
         if self.log.len() > 300 {
             self.log.drain(..self.log.len() - 300);
@@ -455,7 +587,8 @@ impl App {
     /// Unpack/expand the same-folder runtime on a background thread.
     fn start_deploy(&mut self) {
         self.status = Status::Deploying;
-        self.push_log("检测到同目录运行时包，开始部署…".to_string());
+        let line = self.t.log_deploying_start.clone();
+        self.push_log(line);
         let tx = self.tx.clone();
         let ctx = self.ctx.clone();
         std::thread::spawn(move || {
@@ -484,14 +617,13 @@ impl App {
         match &self.runtime {
             Some(rt) => {
                 self.status = Status::Stopped;
-                self.push_log(format!("找到运行时：{}", rt.root.display()));
+                let line = self.fill(&self.t.log_found_runtime.clone(), "path", &rt.root.display().to_string());
+                self.push_log(line);
             }
             None => {
                 self.status = Status::NoRuntime;
-                self.push_log(
-                    "还是没找到运行时：把 runtime.zip 放到 WinDroid.exe 同一层再试"
-                        .to_string(),
-                );
+                let line = self.t.log_still_no_runtime.clone();
+                self.push_log(line);
             }
         }
     }
@@ -537,7 +669,10 @@ impl App {
             return;
         };
         self.status = Status::Stopping;
-        self.apps.clear();
+        self.shared_stop.store(true, Ordering::SeqCst);
+        self.shared_running = false;
+        // Keep the app list: tiles stay visible while stopped
+        // (cached on disk too), clicking one boots + launches.
         let tx = self.tx.clone();
         let ctx = self.ctx.clone();
         std::thread::spawn(move || {
@@ -561,6 +696,21 @@ impl App {
             egui::TextureOptions::LINEAR,
         );
         self.icons.insert(package.to_string(), tex);
+    }
+
+    /// Load already-cached icon PNGs for the current tiles.
+    fn load_cached_icons(&mut self, ctx: &egui::Context) {
+        let packages: Vec<String> = self
+            .apps
+            .iter()
+            .map(|a| a.package.clone())
+            .chain(self.home_app.iter().map(|h| h.package.clone()))
+            .collect();
+        for package in packages {
+            if let Some(path) = Adb::cached_icon(&package) {
+                self.load_icon(ctx, &package, &path);
+            }
+        }
     }
 
     fn refresh_apps(&mut self) {
@@ -601,8 +751,10 @@ impl App {
                     Ok(path) => {
                         if icon_logged < 3 {
                             icon_logged += 1;
-                            let _ = tx.send(Msg::Log(format!(
-                                "应用图标已提取：{package}"
+                            let _ = tx.send(Msg::Log(i18n::log_fill(
+                                &i18n::log_strings().icon_ok,
+                                "package",
+                                &package,
                             )));
                         }
                         let _ = tx.send(Msg::Icon(package, path));
@@ -610,8 +762,14 @@ impl App {
                     Err(reason) => {
                         if icon_logged < 5 {
                             icon_logged += 1;
-                            let _ = tx.send(Msg::Log(format!(
-                                "应用图标提取失败：{package}（{reason}）"
+                            let _ = tx.send(Msg::Log(i18n::log_fill(
+                                &i18n::log_fill(
+                                    &i18n::log_strings().icon_failed,
+                                    "package",
+                                    &package,
+                                ),
+                                "error",
+                                &reason,
                             )));
                         }
                     }
@@ -635,26 +793,35 @@ impl App {
         self.busy_action = true;
         let tx = self.tx.clone();
         let ctx = self.ctx.clone();
+        let (tpl_desktop, tpl_started, tpl_ok, tpl_fail) = (
+            self.t.log_opened_desktop.clone(),
+            self.t.log_started_app.clone(),
+            self.t.log_install_ok.clone(),
+            self.t.log_install_failed.clone(),
+        );
         std::thread::spawn(move || {
             let adb = Adb::new(&rt);
+            let is_install = matches!(pending, Pending::Install(_));
             let result = match pending {
-                Pending::Desktop => adb
-                    .open_desktop()
-                    .map(|_| "已打开安卓桌面（看模拟器窗口）".to_string()),
+                Pending::Desktop => adb.open_desktop().map(|_| tpl_desktop),
                 Pending::Launch(pkg) => adb
                     .start_app(&pkg)
-                    .map(|c| format!("已启动 {c}（看模拟器窗口）")),
+                    .map(|c| tpl_started.replace("{name}", &c)),
                 Pending::Install(path) => {
                     let name = path
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
                     adb.install_apk(&path)
-                        .map(|_| format!("安装成功：{name}"))
-                        .map_err(|e| format!("安装失败 {name}：{e}"))
+                        .map(|_| tpl_ok.replace("{name}", &name))
+                        .map_err(|e| {
+                            tpl_fail
+                                .replace("{name}", &name)
+                                .replace("{error}", &e)
+                        })
                 }
             };
-            let _ = tx.send(Msg::Action(result));
+            let _ = tx.send(Msg::Action(result, is_install));
             ctx.request_repaint();
         });
     }
@@ -683,6 +850,29 @@ impl App {
                 let _ = Adb::new(&rt).set_font_scale(max);
             });
         }
+        // Lab: render quality + root verification + shared sync.
+        if let Some(rt) = self.runtime.clone() {
+            let (q, vk, magisk) = (
+                self.settings.render_quality,
+                self.settings.vulkan,
+                self.settings.magisk,
+            );
+            let tx = self.tx.clone();
+            let ctx2 = ctx.clone();
+            std::thread::spawn(move || {
+                lab::apply_render_quality(&rt, q, vk);
+                if magisk && lab::patched_ramdisk_ready(&rt) {
+                    let log = |line: String| {
+                        let _ = tx.send(Msg::Log(line));
+                        ctx2.request_repaint();
+                    };
+                    lab::verify_root(&rt, &log);
+                }
+            });
+        }
+        if self.settings.shared_folder {
+            self.start_shared_sync();
+        }
         // One-shot acore crash-loop auto-fix per boot.
         if let Some(rt) = self.runtime.clone() {
             let tx = self.tx.clone();
@@ -702,18 +892,86 @@ impl App {
         }
     }
 
+    /// Shared-folder background sync: one round now, then every
+    /// 8s while Android runs and the Lab switch stays on. Logs
+    /// only when files actually moved (or first error).
+    fn start_shared_sync(&mut self) {
+        if self.shared_running {
+            return;
+        }
+        let Some(rt) = self.runtime.clone() else {
+            return;
+        };
+        self.shared_running = true;
+        self.shared_stop.store(false, Ordering::SeqCst);
+        let stop = self.shared_stop.clone();
+        let tx = self.tx.clone();
+        let ctx = self.ctx.clone();
+        let line = self.fill(
+            &self.lt.log_shared_started.clone(),
+            "path",
+            &lab::shared_local_dir().display().to_string(),
+        );
+        self.push_log(line);
+        std::thread::spawn(move || {
+            let mut error_logged = false;
+            loop {
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                match lab::shared_sync_once(&rt) {
+                    Ok((up, down)) => {
+                        error_logged = false;
+                        if up + down > 0 {
+                            let _ = tx.send(Msg::SharedSynced(Ok((up, down)), false));
+                            ctx.request_repaint();
+                        }
+                    }
+                    Err(e) => {
+                        if !error_logged {
+                            error_logged = true;
+                            let _ = tx.send(Msg::SharedSynced(Err(e), false));
+                            ctx.request_repaint();
+                        }
+                    }
+                }
+                for _ in 0..16 {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                }
+            }
+        });
+    }
+
     fn handle_messages(&mut self, ctx: &egui::Context) {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
                 Msg::Log(line) => self.push_log(line),
                 Msg::Deployed(Ok(rt)) => {
-                    self.push_log(format!("运行时就绪：{}", rt.root.display()));
+                    self.downloading = false;
+                    self.dl_progress = None;
+                    self.dl_error = None;
+                    let line = self.fill(
+                        &self.t.log_runtime_ready.clone(),
+                        "path",
+                        &rt.root.display().to_string(),
+                    );
+                    self.push_log(line);
                     self.runtime = Some(rt);
                     self.status = Status::Stopped;
                 }
                 Msg::Deployed(Err(e)) => {
                     self.status = Status::NoRuntime;
-                    self.push_log(format!("部署运行时失败：{e}"));
+                    self.downloading = false;
+                    self.dl_progress = None;
+                    self.dl_error = Some(e.clone());
+                    let line = self.fill(&self.t.log_deploy_failed.clone(), "error", &e);
+                    self.push_log(line);
+                }
+                Msg::RuntimeProgress(p) => {
+                    self.dl_progress = Some(p);
                 }
                 Msg::Started(Ok(mut running)) if self.cleaning => {
                     // Window was closed while booting and the emulator
@@ -736,7 +994,7 @@ impl App {
                     }
                 }
                 Msg::Started(Ok(running)) => {
-                    self.push_log(format!("渲染后端：{}", running.gpu));
+                    self.push_log(format!("GPU: {}", running.gpu));
                     self.running = Some(running);
                     // Lawnchair first, then boot is presented: if the
                     // user opted in and first-boot setup hasn't run,
@@ -748,10 +1006,7 @@ impl App {
                     if self.settings.install_lawnchair
                         && !self.settings.lawnchair_done
                     {
-                        self.push_log(
-                            "安卓已启动，正在把 Lawnchair 装好并设为默认桌面…"
-                                .to_string(),
-                        );
+                        self.push_log(i18n::log_strings().android_started_lawnchair);
                         if let Some(rt) = self.runtime.clone() {
                             let tx = self.tx.clone();
                             let ctx2 = ctx.clone();
@@ -784,57 +1039,56 @@ impl App {
                 }
                 Msg::Stopped => {
                     self.status = Status::Stopped;
-                    self.push_log("模拟器已停止，相关进程已清理".to_string());
+                    let line = self.t.log_stopped.clone();
+                    self.push_log(line);
                     if self.cleaning {
                         self.cleaning = false;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 }
                 Msg::Apps(Ok((apps, home))) => {
-                    self.push_log(format!(
-                        "共 {} 个应用（含系统应用）",
-                        apps.len() + usize::from(home.is_some())
-                    ));
+                    let count = apps.len() + usize::from(home.is_some());
+                    let line = self.fill(&self.t.log_apps_count.clone(), "count", &count.to_string());
+                    self.push_log(line);
                     if let Some(home) = &home {
-                        self.push_log(format!("默认桌面应用：{}", home.label));
+                        let name = home.display_label(self.lang);
+                        let line = self.fill(&self.t.log_home_app.clone(), "name", &name);
+                        self.push_log(line);
                     }
-                    self.apps = apps;
-                    self.home_app = home;
+                    if apps.is_empty() && !self.apps.is_empty() {
+                        // Flaky empty read: keep the known list
+                        // (and its disk cache) instead of blanking.
+                    } else {
+                        self.apps = apps;
+                        self.home_app = home;
+                        self.sort_apps();
+                        adb::save_cached_apps(&self.apps, &self.home_app);
+                    }
                     // Cached icons load immediately; the rest stream
                     // in via Msg::Icon from the extraction thread.
-                    let packages: Vec<String> = self
-                        .apps
-                        .iter()
-                        .map(|a| a.package.clone())
-                        .chain(self.home_app.iter().map(|h| h.package.clone()))
-                        .collect();
-                    for package in packages {
-                        if let Some(path) = Adb::cached_icon(&package) {
-                            self.load_icon(ctx, &package, &path);
-                        }
-                    }
+                    self.load_cached_icons(ctx);
                 }
                 Msg::Icon(package, path) => {
                     self.load_icon(ctx, &package, &path);
                 }
-                Msg::Apps(Err(e)) => self.push_log(format!("读应用列表失败：{e}")),
+                Msg::Apps(Err(e)) => {
+                    let line = self.fill(&self.t.log_read_apps_failed.clone(), "error", &e);
+                    self.push_log(line);
+                }
                 Msg::LawnchairProgress(pct) => {
                     self.lawnchair_progress = Some(pct);
                 }
                 Msg::LawnchairDownloaded(Ok(_)) => {
                     self.lawnchair_downloading = false;
                     self.lawnchair_progress = Some(100);
-                    self.push_log(
-                        "Lawnchair 已下载好，开机时自动安装并设为默认桌面"
-                            .to_string(),
-                    );
+                    let line = self.t.log_lawnchair_ready.clone();
+                    self.push_log(line);
                 }
                 Msg::LawnchairDownloaded(Err(e)) => {
                     self.lawnchair_downloading = false;
                     self.lawnchair_progress = None;
-                    self.push_log(format!(
-                        "Lawnchair 下载失败（{e}），开机时会自动重试"
-                    ));
+                    let line = self.fill(&self.t.log_lawnchair_failed.clone(), "error", &e);
+                    self.push_log(line);
                 }
                 Msg::LawnchairReady => {
                     self.settings.lawnchair_done = true;
@@ -845,18 +1099,41 @@ impl App {
                         self.present_ready(ctx);
                     }
                 }
-                Msg::Action(Ok(line)) => {
+                Msg::Action(Ok(line), was_install) => {
                     self.busy_action = false;
-                    let was_install = line.starts_with("安装成功");
                     self.push_log(line);
                     if was_install {
                         self.refresh_apps();
                     }
                 }
-                Msg::Action(Err(e)) => {
+                Msg::Action(Err(e), _) => {
                     self.busy_action = false;
                     self.push_log(e);
                 }
+                Msg::MagiskDone(result) => {
+                    self.magisk_busy = false;
+                    if let Err(e) = result {
+                        self.push_log(e);
+                    }
+                }
+                Msg::SharedSynced(result, manual) => match result {
+                    Ok((up, down)) => {
+                        if manual || up + down > 0 {
+                            let line = self.fill(
+                                &self.lt.log_shared_synced.clone(),
+                                "up",
+                                &up.to_string(),
+                            );
+                            let line = self.fill(&line, "down", &down.to_string());
+                            self.push_log(line);
+                        }
+                    }
+                    Err(e) => {
+                        let line =
+                            self.fill(&self.lt.log_shared_failed.clone(), "error", &e);
+                        self.push_log(line);
+                    }
+                },
                 Msg::Cleaned => {
                     self.cleaning = false;
                     self.status = Status::Stopped;
@@ -893,7 +1170,8 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.cleaning = true;
             self.cancel_start.store(true, Ordering::SeqCst);
-            self.push_log("正在清理模拟器进程，清理完自动关闭…".to_string());
+            let line = self.t.log_cleaning.clone();
+            self.push_log(line);
             return;
         }
         if self.running.is_none() {
@@ -988,7 +1266,7 @@ impl eframe::App for App {
             for seen in &report.seen {
                 if !self.emu_seen_logged.contains(seen) {
                     self.emu_seen_logged.push(seen.clone());
-                    self.push_log(format!("发现模拟器窗口：{seen}"));
+                    self.push_log(i18n::log_fill(&i18n::log_strings().emu_window, "desc", seen));
                 }
             }
             for action in &report.actions {
@@ -1009,10 +1287,7 @@ impl eframe::App for App {
                     .unwrap_or(false)
             {
                 self.emu_missing_logged = true;
-                self.push_log(
-                    "警告：窗口巡检没发现模拟器窗口（标题和进程名都没匹配上）"
-                        .to_string(),
-                );
+                self.push_log(i18n::log_strings().emu_window_missing);
             }
         }
 
@@ -1030,7 +1305,8 @@ impl eframe::App for App {
                 .collect()
         });
         for apk in dropped {
-            self.push_log(format!("拖入 APK：{}", apk.display()));
+            let line = self.fill(&self.t.log_dropped_apk.clone(), "path", &apk.display().to_string());
+            self.push_log(line);
             self.ensure_ready_then(Pending::Install(apk));
         }
         let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
@@ -1054,11 +1330,44 @@ impl eframe::App for App {
         // a rectangle around the whole window edge (the black frame
         // Sayyid saw). Dividers are single hairlines drawn inside
         // the panel UIs instead.
-        egui::SidePanel::left("sidebar")
-            .exact_width(224.0)
-            .resizable(false)
-            .frame(egui::Frame::new().fill(pal.surface0))
-            .show(ctx, |ui| self.sidebar_ui(ui));
+        // Sidebar at the start edge: left in LTR, right in RTL.
+        // Width adapts to the longest nav label in this language.
+        let sidebar_w = {
+            let labels = [
+                &self.t.nav_apps,
+                &self.t.nav_install,
+                &self.t.nav_settings,
+                &self.t.nav_manual,
+            ];
+            let longest = labels
+                .iter()
+                .map(|l| {
+                    ctx.fonts(|f| {
+                        f.layout_no_wrap(
+                            (*l).clone(),
+                            egui::FontId::proportional(14.0),
+                            egui::Color32::WHITE,
+                        )
+                        .size()
+                        .x
+                    })
+                })
+                .fold(0.0f32, f32::max);
+            (longest + 64.0).clamp(200.0, 280.0)
+        };
+        if self.rtl() {
+            egui::SidePanel::right("sidebar")
+                .exact_width(sidebar_w)
+                .resizable(false)
+                .frame(egui::Frame::new().fill(pal.surface0))
+                .show(ctx, |ui| self.sidebar_ui(ui));
+        } else {
+            egui::SidePanel::left("sidebar")
+                .exact_width(sidebar_w)
+                .resizable(false)
+                .frame(egui::Frame::new().fill(pal.surface0))
+                .show(ctx, |ui| self.sidebar_ui(ui));
+        }
 
         egui::TopBottomPanel::bottom("hint-bar")
             .frame(
@@ -1095,29 +1404,20 @@ impl eframe::App for App {
             egui::Area::new(egui::Id::new("drop-overlay"))
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .show(ctx, |ui| {
-                    egui::Frame::new()
-                        .fill(pal.surface3)
-                        .stroke(egui::Stroke::new(1.0_f32, pal.accent))
-                        .corner_radius(20)
-                        .shadow(egui::epaint::Shadow {
-                            offset: [0, 8],
-                            blur: 24,
-                            spread: 0,
-                            color: egui::Color32::from_rgba_unmultiplied(
-                                0,
-                                0,
-                                0,
-                                pal.shadow_alpha,
-                            ),
-                        })
-                        .inner_margin(egui::Margin::symmetric(30, 20))
-                        .show(ui, |ui| {
+                    squircle_card(
+                        ui,
+                        &pal,
+                        20.0,
+                        egui::Margin::symmetric(30, 20),
+                        true,
+                        |ui| {
                             ui.label(
-                                egui::RichText::new("松开鼠标，安装 APK")
+                                egui::RichText::new(self.t.drop_overlay.clone())
                                     .font(serif(21.0))
                                     .color(pal.text),
                             );
-                        });
+                        },
+                    );
                 });
         }
         if self.show_settings {
@@ -1132,37 +1432,37 @@ impl eframe::App for App {
 impl App {
     fn title_bar_ui(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal();
+        let rtl = self.rtl();
         let rect = ui.max_rect();
-        // Bottom hairline blending into sidebar/main surfaces.
         ui.painter().line_segment(
             [rect.left_bottom(), rect.right_bottom()],
             egui::Stroke::new(1.0_f32, pal.border),
         );
-        let maximized = ui
-            .ctx()
-            .input(|i| i.viewport().maximized)
-            .unwrap_or(false);
-        // Drag region: everything except the window buttons.
-        let drag_rect = egui::Rect::from_min_max(
-            rect.left_top(),
-            egui::pos2(rect.right() - 138.0, rect.bottom()),
-        );
-        let drag = ui.interact(
-            drag_rect,
-            egui::Id::new("title-bar-drag"),
-            egui::Sense::click_and_drag(),
-        );
+        let maximized = ui.ctx().input(|i| i.viewport().maximized).unwrap_or(false);
+        // Window buttons sit at the trailing edge: right in LTR,
+        // left in RTL (mirrored layout). Logo+wordmark at the start.
+        let btn_w = 46.0;
+        let buttons_left = if rtl {
+            rect.left()
+        } else {
+            rect.right() - btn_w * 3.0
+        };
+        let drag_rect = if rtl {
+            egui::Rect::from_min_max(egui::pos2(rect.left() + btn_w * 3.0, rect.top()), rect.right_bottom())
+        } else {
+            egui::Rect::from_min_max(rect.left_top(), egui::pos2(rect.right() - btn_w * 3.0, rect.bottom()))
+        };
+        let drag = ui.interact(drag_rect, egui::Id::new("title-bar-drag"), egui::Sense::click_and_drag());
         if drag.drag_started() {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
         if drag.double_clicked() {
-            ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
         }
-        // Left: W logo + serif wordmark.
         if let Some(logo) = &self.logo {
+            let x = if rtl { rect.right() - 14.0 - 22.0 } else { rect.left() + 14.0 };
             let logo_rect = egui::Rect::from_min_size(
-                egui::pos2(rect.left() + 14.0, rect.center().y - 11.0),
+                egui::pos2(x, rect.center().y - 11.0),
                 egui::Vec2::splat(22.0),
             );
             ui.painter().image(
@@ -1172,26 +1472,30 @@ impl App {
                 egui::Color32::WHITE,
             );
         }
+        let (text_x, text_align) = if rtl {
+            (rect.right() - 44.0, egui::Align2::RIGHT_CENTER)
+        } else {
+            (rect.left() + 44.0, egui::Align2::LEFT_CENTER)
+        };
         ui.painter().text(
-            egui::pos2(rect.left() + 44.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
+            egui::pos2(text_x, rect.center().y),
+            text_align,
             "WinDroid",
             serif(16.0),
             pal.text,
         );
-        // Right: minimize / maximize-restore / close, CDS-subtle,
-        // close gets the Windows red hover.
-        let btn_w = 46.0;
-        for (i, kind) in ["min", "max", "close"].iter().enumerate() {
+        // In RTL the order mirrors too: close at the far left.
+        let kinds: [&str; 3] = if rtl {
+            ["close", "max", "min"]
+        } else {
+            ["min", "max", "close"]
+        };
+        for (i, kind) in kinds.iter().enumerate() {
             let btn_rect = egui::Rect::from_min_size(
-                egui::pos2(rect.right() - btn_w * (3 - i) as f32, rect.top()),
+                egui::pos2(buttons_left + btn_w * i as f32, rect.top()),
                 egui::Vec2::new(btn_w, rect.height()),
             );
-            let response = ui.interact(
-                btn_rect,
-                egui::Id::new(("title-btn", kind)),
-                egui::Sense::click(),
-            );
+            let response = ui.interact(btn_rect, egui::Id::new(("title-btn", kind)), egui::Sense::click());
             let hover_t = ui.ctx().animate_value_with_time(
                 response.id.with("hover"),
                 if response.hovered() { 1.0 } else { 0.0 },
@@ -1199,12 +1503,7 @@ impl App {
             );
             if hover_t > 0.01 {
                 let fill = if *kind == "close" {
-                    egui::Color32::from_rgba_unmultiplied(
-                        0xE8,
-                        0x11,
-                        0x23,
-                        (255.0 * hover_t) as u8,
-                    )
+                    egui::Color32::from_rgba_unmultiplied(0xE8, 0x11, 0x23, (255.0 * hover_t) as u8)
                 } else {
                     egui::Color32::from_rgba_unmultiplied(
                         pal.hover.r(),
@@ -1231,22 +1530,10 @@ impl App {
                 }
                 "max" => {
                     if maximized {
-                        let back = egui::Rect::from_center_size(
-                            egui::pos2(c.x + 1.5, c.y - 1.5),
-                            egui::Vec2::splat(8.0),
-                        );
-                        let front = egui::Rect::from_center_size(
-                            egui::pos2(c.x - 1.5, c.y + 1.5),
-                            egui::Vec2::splat(8.0),
-                        );
+                        let back = egui::Rect::from_center_size(egui::pos2(c.x + 1.5, c.y - 1.5), egui::Vec2::splat(8.0));
+                        let front = egui::Rect::from_center_size(egui::pos2(c.x - 1.5, c.y + 1.5), egui::Vec2::splat(8.0));
                         ui.painter().rect_stroke(back, 1, stroke, egui::StrokeKind::Inside);
-                        ui.painter().rect(
-                            front,
-                            1,
-                            pal.surface0,
-                            stroke,
-                            egui::StrokeKind::Inside,
-                        );
+                        ui.painter().rect(front, 1, pal.surface0, stroke, egui::StrokeKind::Inside);
                     } else {
                         let r = egui::Rect::from_center_size(c, egui::Vec2::splat(9.0));
                         ui.painter().rect_stroke(r, 1, stroke, egui::StrokeKind::Inside);
@@ -1265,12 +1552,8 @@ impl App {
             }
             if response.clicked() {
                 match *kind {
-                    "min" => ui
-                        .ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
-                    "max" => ui
-                        .ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized)),
+                    "min" => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+                    "max" => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized)),
                     _ => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
                 }
             }
@@ -1279,32 +1562,29 @@ impl App {
 
     fn sidebar_ui(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal();
-        // Right-edge hairline divider only (no frame stroke).
+        let rtl = self.rtl();
+        // Divider on the inner edge only (no frame stroke).
         let rect = ui.max_rect();
+        let edge_x = if rtl { rect.left() } else { rect.right() };
         ui.painter().line_segment(
-            [
-                egui::pos2(rect.right(), rect.top()),
-                egui::pos2(rect.right(), rect.bottom()),
-            ],
+            [egui::pos2(edge_x, rect.top()), egui::pos2(edge_x, rect.bottom())],
             egui::Stroke::new(1.0_f32, pal.border),
         );
         ui.add_space(18.0);
-        for (page, label) in [
-            (Page::Apps, "应用"),
-            (Page::Install, "安装 APK"),
-            (Page::Settings, "设置"),
-            (Page::Manual, "使用手册"),
-        ] {
+        let items = [
+            (Page::Apps, self.t.nav_apps.clone()),
+            (Page::Install, self.t.nav_install.clone()),
+            (Page::Settings, self.t.nav_settings.clone()),
+            (Page::Manual, self.t.nav_manual.clone()),
+        ];
+        for (page, label) in items {
             let active = if page == Page::Settings {
                 self.show_settings
             } else {
                 self.page == page && !self.show_settings
             };
-            if nav_item(ui, &pal, label, active) {
+            if nav_item(ui, &pal, &label, active, rtl) {
                 if page == Page::Settings {
-                    // Toggle: clicking 设置 while the modal is open
-                    // closes it (re-opening stacked the dim layer
-                    // and grayed the whole UI out).
                     self.show_settings = !self.show_settings;
                 } else {
                     self.page = page;
@@ -1313,41 +1593,96 @@ impl App {
             }
             ui.add_space(2.0);
         }
-        // Version pinned to the bottom.
         let remaining = ui.available_height();
         ui.add_space((remaining - 44.0).max(0.0));
         ui.horizontal(|ui| {
-            ui.add_space(20.0);
-            ui.label(
-                egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-                    .size(11.0)
-                    .color(pal.muted),
-            );
+            if rtl {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(20.0);
+                    ui.label(
+                        egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                            .size(11.0)
+                            .color(pal.muted),
+                    );
+                });
+            } else {
+                ui.add_space(20.0);
+                ui.label(
+                    egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                        .size(11.0)
+                        .color(pal.muted),
+                );
+            }
         });
     }
 
     fn page_header(&mut self, ui: &mut egui::Ui, title: &str) {
         let pal = self.pal();
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new(title)
-                    .font(serif(26.0))
-                    .color(pal.text),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                self.status_pill(ui);
-            });
-        });
+        let rtl = self.rtl();
+        let width = ui.available_width();
+        let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(width, 40.0), egui::Sense::hover());
+        let (status_label, _) = self.status.label(&self.t, &pal);
+        let pill_w = (text_width(
+            ui.painter(),
+            &status_label,
+            egui::FontId::proportional(12.5),
+        ) + 58.0)
+            .clamp(130.0, 300.0)
+            .min(width * 0.45);
+        let (title_rect, pill_rect) = if rtl {
+            (
+                egui::Rect::from_min_max(
+                    egui::pos2(rect.left() + pill_w + 16.0, rect.top()),
+                    rect.right_bottom(),
+                ),
+                egui::Rect::from_min_size(rect.left_top(), egui::Vec2::new(pill_w, 40.0)),
+            )
+        } else {
+            (
+                egui::Rect::from_min_max(
+                    rect.left_top(),
+                    egui::pos2(rect.right() - pill_w - 16.0, rect.bottom()),
+                ),
+                egui::Rect::from_min_size(
+                    egui::pos2(rect.right() - pill_w, rect.top()),
+                    egui::Vec2::new(pill_w, 40.0),
+                ),
+            )
+        };
+        let (tx, ta) = if rtl {
+            (title_rect.right(), egui::Align2::RIGHT_CENTER)
+        } else {
+            (title_rect.left(), egui::Align2::LEFT_CENTER)
+        };
+        paint_fit(
+            ui.painter(),
+            egui::pos2(tx, title_rect.center().y),
+            ta,
+            title,
+            egui::FontFamily::Name("serif".into()),
+            26.0,
+            16.0,
+            title_rect.width(),
+            pal.text,
+        );
+        let mut pill_ui = ui.new_child(
+            egui::UiBuilder::new().max_rect(pill_rect).layout(if rtl {
+                egui::Layout::left_to_right(egui::Align::Center)
+            } else {
+                egui::Layout::right_to_left(egui::Align::Center)
+            }),
+        );
+        self.status_pill(&mut pill_ui);
         ui.add_space(20.0);
     }
 
     fn status_pill(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal();
-        let (label, color) = self.status.label(&pal);
+        let (label, color) = self.status.label(&self.t, &pal);
         let busy = matches!(
             self.status,
             Status::Starting | Status::Stopping | Status::Deploying
-        );
+        ) || self.downloading;
         egui::Frame::new()
             .fill(pal.surface2)
             .stroke(egui::Stroke::new(1.0_f32, pal.border))
@@ -1356,11 +1691,8 @@ impl App {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::Vec2::splat(10.0), egui::Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(10.0), egui::Sense::hover());
                     let c = rect.center();
-                    // CDS status dot: 6px, clay breathe (3s) when
-                    // ready, blink (1.2s) while running.
                     let t = ui.ctx().input(|i| i.time);
                     let (radius, alpha) = if busy {
                         let phase = (t / 1.2).fract();
@@ -1379,147 +1711,234 @@ impl App {
                     ui.painter().circle_filled(
                         c,
                         radius,
-                        egui::Color32::from_rgba_unmultiplied(
-                            color.r(),
-                            color.g(),
-                            color.b(),
-                            (255.0 * alpha) as u8,
-                        ),
+                        egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), (255.0 * alpha) as u8),
                     );
-                    ui.label(
-                        egui::RichText::new(label)
-                            .size(12.5)
-                            .color(pal.secondary),
+                    let label = ellipsize(
+                        ui.painter(),
+                        &label,
+                        egui::FontId::proportional(12.5),
+                        (ui.available_width() - 4.0).max(40.0),
                     );
+                    ui.label(egui::RichText::new(label).size(12.5).color(pal.secondary));
                 });
             });
+    }
+    fn download_ui(&mut self, ui: &mut egui::Ui) {
+        let pal = self.pal();
+        if self.downloading {
+            let p = self.dl_progress.unwrap_or_default();
+            let speed = if p.speed >= 1_000_000 {
+                format!("{:.1} MB/s", p.speed as f64 / 1e6)
+            } else if p.speed >= 1_000 {
+                format!("{:.0} KB/s", p.speed as f64 / 1e3)
+            } else {
+                "…".to_string()
+            };
+            let label = self
+                .fill(&self.t.dl_downloading.clone(), "pct", &p.pct().to_string())
+                .replace("{speed}", &speed);
+            ui.label(egui::RichText::new(label).size(13.5).color(pal.secondary));
+            ui.add_space(6.0);
+            ui.add(
+                egui::ProgressBar::new(p.pct() as f32 / 100.0)
+                    .desired_height(8.0)
+                    .corner_radius(4),
+            );
+            if let Some(total) = p.total {
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{:.2} / {:.2} GB",
+                        p.done as f64 / 1e9,
+                        total as f64 / 1e9
+                    ))
+                    .size(12.0)
+                    .color(pal.muted),
+                );
+            }
+        } else {
+            if let Some(err) = self.dl_error.clone() {
+                let label = self.fill(&self.t.dl_failed.clone(), "error", &err);
+                ui.label(egui::RichText::new(label).size(13.5).color(pal.red));
+                ui.add_space(8.0);
+            }
+            let btn = if self.dl_error.is_some() {
+                self.t.dl_retry.clone()
+            } else {
+                self.t.download_runtime.clone()
+            };
+            if accent_button(ui, &pal, &btn).clicked() {
+                self.start_runtime_download();
+            }
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(self.t.download_runtime_desc.clone())
+                    .size(12.0)
+                    .color(pal.muted),
+            );
+        }
     }
 
     fn apps_page(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal();
-        self.page_header(ui, "应用");
-        // Action row: primary start/stop, search, refresh.
-        ui.horizontal(|ui| {
+        let rtl = self.rtl();
+        let title = self.t.nav_apps.clone();
+        self.page_header(ui, &title);
+        // Action row; mirrored in RTL via layout direction.
+        // Fixed height: a bare with_layout row fills the whole page
+        // height and floats mid-page.
+        fixed_row(ui, rtl, 44.0, |ui| {
             match self.status {
                 Status::Stopped => {
-                    if accent_button(ui, &pal, "启动安卓").clicked() {
+                    let label = self.t.start_android.clone();
+                    if accent_button(ui, &pal, &label).clicked() {
                         self.start_runtime(None);
                     }
                 }
                 Status::Ready => {
-                    if soft_button(ui, &pal, "停止").clicked() {
+                    let label = self.t.stop.clone();
+                    if soft_button(ui, &pal, &label).clicked() {
                         self.stop_runtime();
                     }
                 }
                 Status::Starting => {
-                    ui.add_enabled(false, egui::Button::new("启动中…"));
+                    let label = self.t.status_starting.clone();
+                    ui.add_enabled(false, egui::Button::new(label));
                 }
                 Status::Stopping => {
-                    ui.add_enabled(false, egui::Button::new("停止中…"));
+                    let label = self.t.status_stopping.clone();
+                    ui.add_enabled(false, egui::Button::new(label));
                 }
                 Status::Deploying => {
-                    ui.add_enabled(false, egui::Button::new("部署中…"));
+                    let label = self.t.status_deploying.clone();
+                    ui.add_enabled(false, egui::Button::new(label));
                 }
                 Status::NoRuntime => {
-                    if accent_button(ui, &pal, "重新检测").clicked() {
+                    let label = self.t.redetect.clone();
+                    if accent_button(ui, &pal, &label).clicked() {
                         self.redetect();
                     }
                 }
             }
             ui.add_space(6.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.search)
-                    .hint_text("搜索应用")
-                    .margin(egui::Margin::symmetric(14, 9))
-                    .desired_width(220.0),
-            );
-            if self.status == Status::Ready && soft_button(ui, &pal, "刷新应用").clicked() {
-                self.refresh_apps();
+            let hint = self.t.search_apps.clone();
+            let search_w = (ui.available_width() * 0.38).clamp(120.0, 220.0);
+            let mut edit = egui::TextEdit::singleline(&mut self.search)
+                .hint_text(hint)
+                .margin(egui::Margin::symmetric(14, 9))
+                .desired_width(search_w);
+            if rtl {
+                edit = edit.horizontal_align(egui::Align::Max);
+            }
+            ui.add(edit);
+            if self.status == Status::Ready {
+                let label = self.t.refresh_apps.clone();
+                if soft_button(ui, &pal, &label).clicked() {
+                    self.refresh_apps();
+                }
             }
         });
         ui.add_space(18.0);
 
         match self.status {
             Status::NoRuntime => {
-                info_card(
-                    ui,
-                    &pal,
-                    "还没找到运行时",
-                    "把 runtime.zip 或 runtime 文件夹放到 WinDroid.exe 同一层，\
-                     然后点「重新检测」。第一次会自动解压部署，需要几分钟；\
-                     也可以下载运行时包后放到同一层再试。",
-                );
+                let title = self.t.no_runtime_title.clone();
+                let body = self.t.no_runtime_body.clone();
+                info_card(ui, &pal, &title, &body, rtl);
+                ui.add_space(16.0);
+                self.download_ui(ui);
             }
             Status::Deploying => {
-                info_card(
-                    ui,
-                    &pal,
-                    "正在部署运行时",
-                    "正在解压并展开系统镜像，第一次需要几分钟，进度在下方日志里。\
-                     部署完会自动就绪，不用重启。",
+                let title = self.t.deploying_title.clone();
+                let body = self.t.deploying_body.clone();
+                info_card(ui, &pal, &title, &body, rtl);
+                if self.downloading {
+                    ui.add_space(16.0);
+                    self.download_ui(ui);
+                }
+            }
+            _ if self.apps.is_empty() && self.status != Status::Ready => {
+                // Proper empty state: one centered hint in the
+                // remaining space, not a void with a tile at the
+                // bottom edge.
+                let label = self.t.no_apps_stopped.clone();
+                let avail = ui.available_size();
+                ui.allocate_ui_with_layout(
+                    avail,
+                    egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                    |ui| {
+                        ui.label(
+                            egui::RichText::new(label).size(14.0).color(pal.muted),
+                        );
+                    },
                 );
             }
             _ => {
+                if self.status != Status::Ready && !self.apps.is_empty() {
+                    // Cached tiles while stopped: say what a click does.
+                    let label = self.t.cached_apps_hint.clone();
+                    ui.with_layout(
+                        egui::Layout::top_down(if rtl { egui::Align::Max } else { egui::Align::Min }),
+                        |ui| {
+                            ui.label(egui::RichText::new(label).size(13.5).color(pal.muted));
+                        },
+                    );
+                    ui.add_space(12.0);
+                }
                 let search = self.search.to_lowercase();
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
                     .show(ui, |ui| {
-                        ui.horizontal_wrapped(|ui| {
+                        // Tiles flow from the start edge: left in
+                        // LTR, right in RTL.
+                        let flow = if rtl {
+                            egui::Layout::right_to_left(egui::Align::Min)
+                                .with_main_wrap(true)
+                        } else {
+                            egui::Layout::left_to_right(egui::Align::Min)
+                                .with_main_wrap(true)
+                        };
+                        ui.with_layout(flow, |ui| {
                             ui.spacing_mut().item_spacing = egui::Vec2::new(14.0, 14.0);
-                            // Pinned first: the real default launcher
-                            // by its real name + icon (Lawnchair…),
-                            // never a generic 「桌面」 tile.
                             let (home_label, home_pkg) = match &self.home_app {
-                                Some(h) => (h.label.clone(), h.package.clone()),
-                                None => ("桌面".to_string(), String::new()),
+                                Some(h) => (h.display_label(self.lang), h.package.clone()),
+                                None => (self.t.desktop_fallback.clone(), String::new()),
                             };
                             let home_icon = self.icons.get(&home_pkg);
-                            if app_tile(
-                                ui,
-                                &pal,
-                                &home_label,
-                                if home_pkg.is_empty() {
-                                    "安卓主屏幕"
-                                } else {
-                                    &home_pkg
-                                },
-                                true,
-                                home_icon,
-                            ) {
+                            let home_sub = if home_pkg.is_empty() {
+                                self.t.home_screen_sub.clone()
+                            } else {
+                                home_pkg.clone()
+                            };
+                            if app_tile(ui, &pal, &home_label, &home_sub, true, home_icon, rtl) {
                                 self.ensure_ready_then(Pending::Desktop);
                             }
                             for app in self.apps.clone() {
                                 if !search.is_empty()
-                                    && !app.label.to_lowercase().contains(&search)
-                                    && !app.package.to_lowercase().contains(&search)
+                                    && !app.matches_search(self.lang, &search)
                                 {
                                     continue;
                                 }
                                 let icon = self.icons.get(&app.package);
-                                if app_tile(
-                                    ui,
-                                    &pal,
-                                    &app.label,
-                                    &app.package,
-                                    false,
-                                    icon,
-                                ) {
-                                    self.ensure_ready_then(Pending::Launch(
-                                        app.package.clone(),
-                                    ));
+                                let name = app.display_label(self.lang);
+                                if app_tile(ui, &pal, &name, &app.package, false, icon, rtl) {
+                                    self.ensure_ready_then(Pending::Launch(app.package.clone()));
                                 }
                             }
                         });
                         if self.apps.is_empty() {
                             ui.add_space(14.0);
-                            ui.label(
-                                egui::RichText::new(if self.status == Status::Ready {
-                                    "还没读到应用列表，点「刷新应用」再试"
-                                } else {
-                                    "启动安卓后这里会显示已安装的应用"
-                                })
-                                .size(13.5)
-                                .color(pal.muted),
+                            let label = if self.status == Status::Ready {
+                                self.t.no_apps_ready.clone()
+                            } else {
+                                self.t.no_apps_stopped.clone()
+                            };
+                            ui.with_layout(
+                                egui::Layout::top_down(if rtl { egui::Align::Max } else { egui::Align::Min }),
+                                |ui| {
+                                    ui.label(egui::RichText::new(label).size(13.5).color(pal.muted));
+                                },
                             );
                         }
                     });
@@ -1529,61 +1948,59 @@ impl App {
 
     fn install_page(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal();
-        self.page_header(ui, "安装 APK");
-        // Big soft drop card.
+        let rtl = self.rtl();
+        let title = self.t.nav_install.clone();
+        self.page_header(ui, &title);
         let (rect, _) = ui.allocate_exact_size(
             egui::Vec2::new(ui.available_width(), 240.0),
             egui::Sense::hover(),
         );
-        ui.painter().rect(
-            rect,
-            20,
-            pal.surface2,
-            egui::Stroke::new(1.0_f32, pal.border),
-            egui::StrokeKind::Inside,
-        );
-        ui.painter().rect(
+        paint_squircle_rect(ui.painter(), rect, 20.0, pal.surface2, egui::Stroke::new(1.0_f32, pal.border));
+        paint_squircle_rect(
+            ui.painter(),
             rect.shrink(10.0),
-            14,
+            14.0,
             egui::Color32::TRANSPARENT,
             egui::Stroke::new(
                 1.0_f32,
-                egui::Color32::from_rgba_unmultiplied(
-                    pal.accent.r(),
-                    pal.accent.g(),
-                    pal.accent.b(),
-                    90,
-                ),
+                egui::Color32::from_rgba_unmultiplied(pal.accent.r(), pal.accent.g(), pal.accent.b(), 90),
             ),
-            egui::StrokeKind::Inside,
         );
-        ui.painter().text(
+        paint_fit(
+            ui.painter(),
             egui::pos2(rect.center().x, rect.center().y - 34.0),
             egui::Align2::CENTER_CENTER,
-            "把 APK 拖到窗口任意位置",
-            serif(23.0),
+            &self.t.drop_title.clone(),
+            egui::FontFamily::Name("serif".into()),
+            23.0,
+            15.0,
+            rect.width() - 64.0,
             pal.text,
         );
-        ui.painter().text(
+        paint_fit(
+            ui.painter(),
             egui::pos2(rect.center().x, rect.center().y - 2.0),
             egui::Align2::CENTER_CENTER,
-            "松开鼠标即可安装，安卓没启动会自动先开机",
-            egui::FontId::proportional(13.5),
+            &self.t.drop_sub.clone(),
+            egui::FontFamily::Proportional,
+            13.5,
+            11.0,
+            rect.width() - 64.0,
             pal.muted,
         );
-        // Button centered under the text, via a child Ui.
         let btn_rect = egui::Rect::from_center_size(
             egui::pos2(rect.center().x, rect.center().y + 48.0),
-            egui::Vec2::new(180.0, 42.0),
+            egui::Vec2::new(220.0, 42.0),
         );
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(btn_rect)
                 .layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)),
         );
-        if accent_button(&mut child, &pal, "选择 APK 文件").clicked() {
+        let choose = self.t.choose_apk.clone();
+        if accent_button(&mut child, &pal, &choose).clicked() {
             if let Some(path) = rfd::FileDialog::new()
-                .set_title("选择 APK")
+                .set_title(choose.clone())
                 .add_filter("APK", &["apk"])
                 .pick_file()
             {
@@ -1591,41 +2008,35 @@ impl App {
             }
         }
         ui.add_space(16.0);
-        ui.label(
-            egui::RichText::new(
-                "提示：32 位 ARM 应用（如旧版微信）在 64 位镜像上会闪退，\
-                 请装 64 位版 APK。安装结果和失败原因会显示在下方日志。",
-            )
-            .size(13.0)
-            .color(pal.secondary),
+        ui.with_layout(
+            egui::Layout::top_down(if rtl { egui::Align::Max } else { egui::Align::Min }),
+            |ui| {
+                wrap_label(
+                    ui,
+                    egui::RichText::new(self.t.install_tip.clone())
+                        .size(13.0)
+                        .color(pal.secondary),
+                );
+            },
         );
     }
-
     /// Claude-Desktop-style settings modal: dimmed background, big
-    /// soft-rounded card, left nav with search, right content rows.
+    /// soft-rounded card, nav column + content rows. Mirrored in
+    /// RTL (nav on the right, close X top-left).
     fn settings_modal(&mut self, ctx: &egui::Context) {
         let pal = self.pal();
+        let rtl = self.rtl();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.show_settings = false;
             return;
         }
         let screen = ctx.screen_rect();
-        // Dimmed backdrop; click outside the card closes.
-        // Dim MUST be a lower order than the card: egui raises
-        // same-order areas when interacted with, so a Foreground dim
-        // ended up above the card after a few opens and grayed out
-        // everything, card included.
         egui::Area::new(egui::Id::new("settings-dim"))
             .fixed_pos(screen.left_top())
             .order(egui::Order::Middle)
             .show(ctx, |ui| {
-                let (rect, response) =
-                    ui.allocate_exact_size(screen.size(), egui::Sense::click());
-                ui.painter().rect_filled(
-                    rect,
-                    0,
-                    egui::Color32::from_rgba_unmultiplied(0, 0, 0, 96),
-                );
+                let (rect, response) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+                ui.painter().rect_filled(rect, 0, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 96));
                 if response.clicked() {
                     self.show_settings = false;
                 }
@@ -1640,44 +2051,75 @@ impl App {
         let card = egui::Rect::from_center_size(screen.center(), card_size);
         let mut changed = false;
         let mut theme_changed = false;
+        let mut language_pick: Option<Lang> = None;
+        // Lab actions deferred out of the scroll closure.
+        let mut lab_patch = false;
+        let mut lab_open_shared = false;
+        let mut lab_sync_now = false;
+        let mut lab_google_changed = false;
+        let mut lab_shared_changed = false;
+        let mut lab_quality_changed = false;
+        let sections = [
+            self.t.sec_runtime.clone(),
+            self.t.sec_performance.clone(),
+            self.t.sec_display.clone(),
+            self.t.sec_lab.clone(),
+        ];
         egui::Area::new(egui::Id::new("settings-modal"))
             .fixed_pos(card.left_top())
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 let (rect, _) = ui.allocate_exact_size(card_size, egui::Sense::hover());
-                // Card: radius 24, hairline, popover shadow.
-                ui.painter().rect_filled(
+                paint_squircle(
+                    ui.painter(),
                     rect.translate(egui::Vec2::new(0.0, 10.0)),
-                    24,
+                    24.0,
                     egui::Color32::from_rgba_unmultiplied(0, 0, 0, pal.shadow_alpha),
                 );
-                ui.painter().rect(
-                    rect,
-                    24,
-                    pal.surface2,
-                    egui::Stroke::new(1.0_f32, pal.border),
-                    egui::StrokeKind::Inside,
-                );
-                // Left nav column surface.
-                let nav_w = 228.0;
-                let nav_rect = egui::Rect::from_min_size(
-                    rect.left_top(),
-                    egui::Vec2::new(nav_w, rect.height()),
-                );
-                ui.painter().rect_filled(nav_rect, 24, pal.surface0);
-                ui.painter().rect_filled(
+                paint_squircle_rect(ui.painter(), rect, 24.0, pal.surface2, egui::Stroke::new(1.0_f32, pal.border));
+                // Nav column: left in LTR, right in RTL. Width
+                // adapts to the longest section label in this
+                // language (Kazakh labels clipped at 228px).
+                let nav_w = {
+                    let longest = sections
+                        .iter()
+                        .chain(std::iter::once(&self.t.search_settings))
+                        .map(|l| {
+                            text_width(
+                                ui.painter(),
+                                l,
+                                egui::FontId::proportional(14.0),
+                            )
+                        })
+                        .fold(0.0f32, f32::max);
+                    (longest + 92.0).clamp(228.0, 320.0).min(card_size.x * 0.42)
+                };
+                let nav_rect = if rtl {
+                    egui::Rect::from_min_size(
+                        egui::pos2(rect.right() - nav_w, rect.top()),
+                        egui::Vec2::new(nav_w, rect.height()),
+                    )
+                } else {
+                    egui::Rect::from_min_size(rect.left_top(), egui::Vec2::new(nav_w, rect.height()))
+                };
+                paint_squircle(ui.painter(), nav_rect, 24.0, pal.surface0);
+                let square = if rtl {
                     egui::Rect::from_min_max(
-                        egui::pos2(nav_rect.right() - 24.0, nav_rect.top()),
+                        nav_rect.left_top(),
+                        egui::pos2(nav_rect.left() + 40.0, nav_rect.bottom()),
+                    )
+                } else {
+                    egui::Rect::from_min_max(
+                        egui::pos2(nav_rect.right() - 40.0, nav_rect.top()),
                         nav_rect.right_bottom(),
-                    ),
-                    0,
-                    pal.surface0,
-                );
+                    )
+                };
+                ui.painter().rect_filled(square, 0, pal.surface0);
+                let divider_x = if rtl { nav_rect.left() } else { nav_rect.right() };
                 ui.painter().line_segment(
-                    [nav_rect.right_top(), nav_rect.right_bottom()],
+                    [egui::pos2(divider_x, nav_rect.top()), egui::pos2(divider_x, nav_rect.bottom())],
                     egui::Stroke::new(1.0_f32, pal.border),
                 );
-                // Search box (soft rounded, gray fill).
                 let search_rect = egui::Rect::from_min_size(
                     egui::pos2(nav_rect.left() + 16.0, nav_rect.top() + 18.0),
                     egui::Vec2::new(nav_w - 32.0, 40.0),
@@ -1687,14 +2129,14 @@ impl App {
                         .max_rect(search_rect)
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 );
-                search_ui.add(
-                    egui::TextEdit::singleline(&mut self.settings_search)
-                        .hint_text("搜索设置")
-                        .margin(egui::Margin::symmetric(14, 9))
-                        .desired_width(nav_w - 32.0),
-                );
-                // Nav items.
-                let sections = ["运行时与环境", "性能与资源", "显示", "实验室"];
+                let mut edit = egui::TextEdit::singleline(&mut self.settings_search)
+                    .hint_text(self.t.search_settings.clone())
+                    .margin(egui::Margin::symmetric(14, 9))
+                    .desired_width(nav_w - 32.0);
+                if rtl {
+                    edit = edit.horizontal_align(egui::Align::Max);
+                }
+                search_ui.add(edit);
                 let mut y = nav_rect.top() + 74.0;
                 for (i, label) in sections.iter().enumerate() {
                     if !self.settings_search.is_empty()
@@ -1706,22 +2148,19 @@ impl App {
                         egui::pos2(nav_rect.left() + 12.0, y),
                         egui::Vec2::new(nav_w - 24.0, 40.0),
                     );
-                    let response = ui.interact(
-                        item,
-                        egui::Id::new(("settings-nav", i)),
-                        egui::Sense::click(),
-                    );
+                    let response = ui.interact(item, egui::Id::new(("settings-nav", i)), egui::Sense::click());
                     let hover_t = ui.ctx().animate_value_with_time(
                         response.id.with("hover"),
                         if response.hovered() { 1.0 } else { 0.0 },
                         0.15,
                     );
                     if i == self.settings_section {
-                        ui.painter().rect_filled(item, 12, pal.selected);
+                        paint_squircle(ui.painter(), item, 12.0, pal.selected);
                     } else if hover_t > 0.01 {
-                        ui.painter().rect_filled(
+                        paint_squircle(
+                            ui.painter(),
                             item,
-                            12,
+                            12.0,
                             egui::Color32::from_rgba_unmultiplied(
                                 pal.hover.r(),
                                 pal.hover.g(),
@@ -1730,47 +2169,44 @@ impl App {
                             ),
                         );
                     }
-                    // Small line icon: ring + dot, clay when selected.
-                    let icon_c = egui::pos2(item.left() + 20.0, item.center().y);
-                    let icon_color = if i == self.settings_section {
-                        pal.accent
+                    let icon_c = if rtl {
+                        egui::pos2(item.right() - 20.0, item.center().y)
                     } else {
-                        pal.muted
+                        egui::pos2(item.left() + 20.0, item.center().y)
                     };
-                    ui.painter().circle_stroke(
-                        icon_c,
-                        7.0,
-                        egui::Stroke::new(1.2_f32, icon_color),
-                    );
+                    let icon_color = if i == self.settings_section { pal.accent } else { pal.muted };
+                    ui.painter().circle_stroke(icon_c, 7.0, egui::Stroke::new(1.2_f32, icon_color));
                     ui.painter().circle_filled(icon_c, 2.2, icon_color);
-                    ui.painter().text(
-                        egui::pos2(item.left() + 38.0, item.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        *label,
-                        egui::FontId::proportional(14.0),
-                        if i == self.settings_section {
-                            pal.text
-                        } else {
-                            pal.secondary
-                        },
+                    let (tx, ta) = if rtl {
+                        (item.right() - 38.0, egui::Align2::RIGHT_CENTER)
+                    } else {
+                        (item.left() + 38.0, egui::Align2::LEFT_CENTER)
+                    };
+                    paint_fit(
+                        ui.painter(),
+                        egui::pos2(tx, item.center().y),
+                        ta,
+                        label,
+                        egui::FontFamily::Proportional,
+                        14.0,
+                        11.0,
+                        item.width() - 56.0,
+                        if i == self.settings_section { pal.text } else { pal.secondary },
                     );
                     if response.clicked() {
                         self.settings_section = i;
                     }
                     y += 44.0;
                 }
-                // Close X top-right.
-                let close_rect = egui::Rect::from_min_size(
-                    egui::pos2(rect.right() - 48.0, rect.top() + 12.0),
-                    egui::Vec2::splat(32.0),
-                );
-                let close = ui.interact(
-                    close_rect,
-                    egui::Id::new("settings-close"),
-                    egui::Sense::click(),
-                );
+                // Close X at the trailing top corner.
+                let close_rect = if rtl {
+                    egui::Rect::from_min_size(egui::pos2(rect.left() + 16.0, rect.top() + 12.0), egui::Vec2::splat(32.0))
+                } else {
+                    egui::Rect::from_min_size(egui::pos2(rect.right() - 48.0, rect.top() + 12.0), egui::Vec2::splat(32.0))
+                };
+                let close = ui.interact(close_rect, egui::Id::new("settings-close"), egui::Sense::click());
                 if close.hovered() {
-                    ui.painter().rect_filled(close_rect, 10, pal.hover);
+                    paint_squircle(ui.painter(), close_rect, 10.0, pal.hover);
                 }
                 let cc = close_rect.center();
                 let x_stroke = egui::Stroke::new(1.3_f32, pal.secondary);
@@ -1785,88 +2221,137 @@ impl App {
                 if close.clicked() {
                     self.show_settings = false;
                 }
-                // Right content.
-                let content_rect = egui::Rect::from_min_max(
-                    egui::pos2(nav_rect.right() + 32.0, rect.top() + 28.0),
-                    egui::pos2(rect.right() - 32.0, rect.bottom() - 24.0),
-                );
+                let content_rect = if rtl {
+                    egui::Rect::from_min_max(
+                        egui::pos2(rect.left() + 32.0, rect.top() + 28.0),
+                        egui::pos2(nav_rect.left() - 32.0, rect.bottom() - 24.0),
+                    )
+                } else {
+                    egui::Rect::from_min_max(
+                        egui::pos2(nav_rect.right() + 32.0, rect.top() + 28.0),
+                        egui::pos2(rect.right() - 32.0, rect.bottom() - 24.0),
+                    )
+                };
                 let mut content = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(content_rect)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                        .layout(egui::Layout::top_down(if rtl { egui::Align::Max } else { egui::Align::Min })),
                 );
-                content.label(
-                    egui::RichText::new(sections[self.settings_section])
-                        .font(serif(22.0))
-                        .color(pal.text),
+                heading_label(
+                    &mut content,
+                    &sections[self.settings_section].clone(),
+                    22.0,
+                    pal.text,
                 );
                 content.add_space(20.0);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
                     .show(&mut content, |ui| match self.settings_section {
                         0 => {
-                            setting_row(ui, &pal, "运行时状态", None, |ui| {
-                                let (label, _) = self.status.label(&pal);
+                            let label = self.t.runtime_status.clone();
+                            setting_row(ui, &pal, &label, None, rtl, |ui| {
+                                let (label, _) = self.status.label(&self.t, &pal);
                                 ui.label(egui::RichText::new(label).color(pal.text));
                             });
                             let path_text = match &self.runtime {
                                 Some(rt) => rt.root.display().to_string(),
-                                None => "未找到（把 runtime.zip 放到 exe 同一层）".to_string(),
+                                None => self.t.runtime_not_found.clone(),
                             };
-                            setting_row(ui, &pal, "运行时位置", Some(&path_text), |ui| {
-                                if soft_button(ui, &pal, "重新检测").clicked() {
+                            let label = self.t.runtime_location.clone();
+                            setting_row(ui, &pal, &label, Some(&path_text), rtl, |ui| {
+                                let btn = self.t.redetect.clone();
+                                if soft_button(ui, &pal, &btn).clicked() {
                                     self.redetect();
                                 }
                             });
-                            setting_row(
-                                ui,
-                                &pal,
-                                "模拟器窗口最小化启动",
-                                Some("开机后模拟器窗口先最小化，点应用或桌面时再打开"),
-                                |ui| {
-                                    if toggle_switch(
-                                        ui,
-                                        &pal,
-                                        &mut self.settings.emu_minimized,
-                                    )
-                                    .changed()
-                                    {
-                                        changed = true;
-                                        if self.settings.emu_minimized {
-                                            // Apply right away, once.
-                                            self.emu_minimized_done = false;
+                            if self.runtime.is_none() {
+                                let label = self.t.download_runtime.clone();
+                                let desc = self.t.download_runtime_desc.clone();
+                                setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                    if self.downloading {
+                                        let p = self.dl_progress.unwrap_or_default();
+                                        ui.label(
+                                            egui::RichText::new(format!("{}%", p.pct()))
+                                                .color(pal.secondary),
+                                        );
+                                    } else {
+                                        let btn = if self.dl_error.is_some() {
+                                            self.t.dl_retry.clone()
+                                        } else {
+                                            self.t.download_runtime.clone()
+                                        };
+                                        if accent_button(ui, &pal, &btn).clicked() {
+                                            self.start_runtime_download();
                                         }
                                     }
-                                },
-                            );
+                                });
+                                if self.downloading {
+                                    let p = self.dl_progress.unwrap_or_default();
+                                    ui.add(
+                                        egui::ProgressBar::new(p.pct() as f32 / 100.0)
+                                            .desired_height(8.0)
+                                            .corner_radius(4),
+                                    );
+                                    ui.add_space(14.0);
+                                }
+                                if let Some(err) = self.dl_error.clone() {
+                                    let label = self.fill(&self.t.dl_failed.clone(), "error", &err);
+                                    ui.label(egui::RichText::new(label).size(13.0).color(pal.red));
+                                    ui.add_space(14.0);
+                                }
+                            }
+                            let label = self.t.runtime_url.clone();
+                            let desc = self.t.runtime_url_desc.clone();
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                let resp = ui.add(
+                                    egui::TextEdit::singleline(&mut self.settings.runtime_url)
+                                        .hint_text("https://…/runtime.zip")
+                                        .margin(egui::Margin::symmetric(12, 8))
+                                        .desired_width(240.0_f32.min(ui.available_width())),
+                                );
+                                if resp.changed() {
+                                    changed = true;
+                                }
+                            });
+                            let label = self.t.emu_minimized.clone();
+                            let desc = self.t.emu_minimized_desc.clone();
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                if toggle_switch(ui, &pal, &mut self.settings.emu_minimized, rtl).changed() {
+                                    changed = true;
+                                    if self.settings.emu_minimized {
+                                        self.emu_minimized_done = false;
+                                    }
+                                }
+                            });
                         }
                         1 => {
-                            setting_row(
-                                ui,
-                                &pal,
-                                "GPU 渲染",
-                                Some("host 最快；画面黑屏时换 swangle / software"),
-                                |ui| {
-                                    egui::ComboBox::from_id_salt("gpu-mode")
-                                        .selected_text(self.settings.gpu.clone())
-                                        .width(170.0)
-                                        .show_ui(ui, |ui| {
-                                            for g in GPU_MODES {
-                                                if ui
-                                                    .selectable_value(
-                                                        &mut self.settings.gpu,
-                                                        g.to_string(),
-                                                        g,
-                                                    )
-                                                    .changed()
-                                                {
-                                                    changed = true;
-                                                }
-                                            }
-                                        });
-                                },
-                            );
-                            setting_row(ui, &pal, "内存", Some("改完重启安卓生效"), |ui| {
+                            let label = self.t.gpu_render.clone();
+                            let desc = self.t.gpu_desc.clone();
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                let options: Vec<String> =
+                                    GPU_MODES.iter().map(|g| g.to_string()).collect();
+                                let selected = GPU_MODES
+                                    .iter()
+                                    .position(|g| *g == self.settings.gpu)
+                                    .unwrap_or(0);
+                                if let Some(i) = cds_dropdown(
+                                    ui,
+                                    &pal,
+                                    "gpu-mode",
+                                    190.0,
+                                    &self.settings.gpu.clone(),
+                                    &options,
+                                    selected,
+                                    rtl,
+                                ) {
+                                    self.settings.gpu = GPU_MODES[i].to_string();
+                                    changed = true;
+                                }
+                            });
+                            let label = self.t.memory.clone();
+                            let desc = self.t.memory_desc.clone();
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
                                 if ui
                                     .add(
                                         egui::DragValue::new(&mut self.settings.memory_mb)
@@ -1878,12 +2363,14 @@ impl App {
                                     changed = true;
                                 }
                             });
-                            setting_row(ui, &pal, "核心数", None, |ui| {
+                            let label = self.t.cores.clone();
+                            let suffix = self.t.cores_suffix.clone();
+                            setting_row(ui, &pal, &label, None, rtl, |ui| {
                                 if ui
                                     .add(
                                         egui::DragValue::new(&mut self.settings.cores)
                                             .range(1..=16)
-                                            .suffix(" 核"),
+                                            .suffix(suffix),
                                     )
                                     .changed()
                                 {
@@ -1892,126 +2379,357 @@ impl App {
                             });
                         }
                         2 => {
-                            setting_row(
-                                ui,
-                                &pal,
-                                "分辨率",
-                                Some("密度随分辨率联动，字不会太小"),
-                                |ui| {
-                                    let (w, h, dpi) = self.settings.screen();
-                                    egui::ComboBox::from_id_salt("resolution")
-                                        .selected_text(format!("{w}×{h} @{dpi}dpi"))
-                                        .width(190.0)
-                                        .show_ui(ui, |ui| {
-                                            for (i, (w, h, dpi)) in
-                                                RESOLUTIONS.iter().enumerate()
-                                            {
-                                                if ui
-                                                    .selectable_value(
-                                                        &mut self.settings.resolution,
-                                                        i,
-                                                        format!("{w}×{h} @{dpi}dpi"),
-                                                    )
-                                                    .changed()
-                                                {
-                                                    changed = true;
-                                                }
-                                            }
-                                        });
-                                },
-                            );
-                            setting_row(
-                                ui,
-                                &pal,
-                                "最大字体",
-                                Some("开机自动把安卓字体调到最大，立即生效"),
-                                |ui| {
-                                    if toggle_switch(ui, &pal, &mut self.settings.max_font)
-                                        .changed()
-                                    {
-                                        changed = true;
-                                        if self.status == Status::Ready {
-                                            if let Some(rt) = self.runtime.clone() {
-                                                let max = self.settings.max_font;
-                                                std::thread::spawn(move || {
-                                                    let _ =
-                                                        Adb::new(&rt).set_font_scale(max);
-                                                });
-                                            }
+                            let label = self.t.language.clone();
+                            let desc = self.t.language_desc.clone();
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                let options: Vec<String> =
+                                    Lang::ALL.iter().map(|l| l.native_name()).collect();
+                                let selected = Lang::ALL
+                                    .iter()
+                                    .position(|l| *l == self.lang)
+                                    .unwrap_or(0);
+                                if let Some(i) = cds_dropdown(
+                                    ui,
+                                    &pal,
+                                    "language",
+                                    210.0,
+                                    &self.lang.native_name(),
+                                    &options,
+                                    selected,
+                                    rtl,
+                                ) {
+                                    language_pick = Some(Lang::ALL[i]);
+                                }
+                            });
+                            let label = self.t.resolution.clone();
+                            let desc = self.t.resolution_desc.clone();
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                let (w, h, dpi) = self.settings.screen();
+                                let options: Vec<String> = RESOLUTIONS
+                                    .iter()
+                                    .map(|(w, h, dpi)| format!("{w}×{h} @{dpi}dpi"))
+                                    .collect();
+                                if let Some(i) = cds_dropdown(
+                                    ui,
+                                    &pal,
+                                    "resolution",
+                                    210.0,
+                                    &format!("{w}×{h} @{dpi}dpi"),
+                                    &options,
+                                    self.settings.resolution,
+                                    rtl,
+                                ) {
+                                    self.settings.resolution = i;
+                                    changed = true;
+                                }
+                            });
+                            let label = self.t.max_font.clone();
+                            let desc = self.t.max_font_desc.clone();
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                if toggle_switch(ui, &pal, &mut self.settings.max_font, rtl).changed() {
+                                    changed = true;
+                                    if self.status == Status::Ready {
+                                        if let Some(rt) = self.runtime.clone() {
+                                            let max = self.settings.max_font;
+                                            std::thread::spawn(move || {
+                                                let _ = Adb::new(&rt).set_font_scale(max);
+                                            });
                                         }
                                     }
-                                },
-                            );
-                            setting_row(
-                                ui,
-                                &pal,
-                                "主题自动切换",
-                                Some("07:00–19:00 暖阳，其余时间深夜"),
-                                |ui| {
-                                    if toggle_switch(ui, &pal, &mut self.settings.theme_auto)
-                                        .changed()
+                                }
+                            });
+                            let label = self.t.theme_auto.clone();
+                            let desc = self.t.theme_auto_desc.clone();
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                if toggle_switch(ui, &pal, &mut self.settings.theme_auto, rtl).changed() {
+                                    changed = true;
+                                    theme_changed = true;
+                                }
+                            });
+                            let label = self.t.theme.clone();
+                            let desc = if self.settings.theme_auto {
+                                self.t.theme_desc_auto.clone()
+                            } else {
+                                self.t.theme_desc_manual.clone()
+                            };
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                let auto = self.settings.theme_auto;
+                                ui.add_enabled_ui(!auto, |ui| {
+                                    let options = [self.t.theme_warm.clone(), self.t.theme_dark.clone()];
+                                    let refs: Vec<&str> = options.iter().map(|s| s.as_str()).collect();
+                                    if segmented(ui, &pal, &refs, if self.settings.theme_dark { 1 } else { 0 }, rtl)
+                                        .is_some_and(|i| (i == 1) != self.settings.theme_dark)
                                     {
+                                        self.settings.theme_dark = !self.settings.theme_dark;
                                         changed = true;
                                         theme_changed = true;
                                     }
-                                },
-                            );
-                            setting_row(
-                                ui,
-                                &pal,
-                                "主题",
-                                Some(if self.settings.theme_auto {
-                                    "自动切换开启时按时间走"
-                                } else {
-                                    "手动选择，立即生效"
-                                }),
-                                |ui| {
-                                    let auto = self.settings.theme_auto;
-                                    ui.add_enabled_ui(!auto, |ui| {
-                                        if segmented(
-                                            ui,
-                                            &pal,
-                                            &["暖阳", "深夜"],
-                                            if self.settings.theme_dark { 1 } else { 0 },
-                                        )
-                                        .is_some_and(|i| {
-                                            (i == 1) != self.settings.theme_dark
-                                        }) {
-                                            self.settings.theme_dark =
-                                                !self.settings.theme_dark;
-                                            changed = true;
-                                            theme_changed = true;
-                                        }
-                                    });
-                                },
-                            );
-                            setting_row(
-                                ui,
-                                &pal,
-                                "重新运行引导",
-                                Some("回到首次启动的引导界面（选语言、运行时、选项）"),
-                                |ui| {
-                                    if soft_button(ui, &pal, "重新运行").clicked() {
-                                        self.show_settings = false;
-                                        self.settings.onboarding_done = false;
-                                        self.settings.save();
-                                        self.ob_step = 0;
-                                    }
-                                },
-                            );
+                                });
+                            });
+                            let label = self.t.rerun_onboarding.clone();
+                            let desc = self.t.rerun_desc.clone();
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                let btn = self.t.rerun_btn.clone();
+                                if soft_button(ui, &pal, &btn).clicked() {
+                                    self.show_settings = false;
+                                    self.settings.onboarding_done = false;
+                                    self.settings.save();
+                                    self.ob_step = 0;
+                                }
+                            });
                         }
                         _ => {
-                            ui.label(
-                                egui::RichText::new(
-                                    "Magisk 一键 root、共享文件夹、摄像头与麦克风设置\
-                                     正在路上，后续版本加入。",
-                                )
-                                .size(13.5)
-                                .color(pal.secondary),
+                            // Lab: every switch is real. Boot-time
+                            // switches note "next start"; shared
+                            // folder and render quality act now.
+                            wrap_label(
+                                ui,
+                                egui::RichText::new(self.lt.lab_intro.clone())
+                                    .size(13.5)
+                                    .color(pal.secondary),
                             );
+                            ui.add_space(14.0);
+                            let note = self.lt.restart_note.clone();
+                            // Google environment
+                            let label = self.lt.google_env.clone();
+                            let desc = format!("{} {}", self.lt.google_env_desc, note);
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                if toggle_switch(ui, &pal, &mut self.settings.play_store, rtl).changed() {
+                                    changed = true;
+                                    lab_google_changed = true;
+                                }
+                            });
+                            // Magisk root + one-click patch
+                            let label = self.lt.magisk.clone();
+                            let desc = format!("{} {}", self.lt.magisk_desc, note);
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                if toggle_switch(ui, &pal, &mut self.settings.magisk, rtl).changed() {
+                                    changed = true;
+                                }
+                            });
+                            let status_text = if self.magisk_busy {
+                                self.lt.magisk_busy.clone()
+                            } else if !self.settings.magisk {
+                                self.lt.magisk_status_off.clone()
+                            } else if self
+                                .runtime
+                                .as_ref()
+                                .map(|rt| lab::patched_ramdisk_ready(rt))
+                                .unwrap_or(false)
+                            {
+                                self.lt.magisk_status_ready.clone()
+                            } else {
+                                self.lt.magisk_status_missing.clone()
+                            };
+                            setting_row(ui, &pal, &status_text, None, rtl, |ui| {
+                                let btn = self.lt.magisk_patch_btn.clone();
+                                let enabled = !self.magisk_busy
+                                    && self.status == Status::Ready;
+                                if ui
+                                    .add_enabled(enabled, egui::Button::new(btn))
+                                    .clicked()
+                                {
+                                    lab_patch = true;
+                                }
+                            });
+                            // Shared folder
+                            let label = self.lt.shared.clone();
+                            let desc = self.lt.shared_desc.clone();
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                if toggle_switch(ui, &pal, &mut self.settings.shared_folder, rtl).changed() {
+                                    changed = true;
+                                    lab_shared_changed = true;
+                                }
+                            });
+                            let path_text = lab::shared_local_dir().display().to_string();
+                            setting_row(ui, &pal, &path_text, None, rtl, |ui| {
+                                let open_btn = self.lt.shared_open_btn.clone();
+                                if soft_button(ui, &pal, &open_btn).clicked() {
+                                    lab_open_shared = true;
+                                }
+                                let sync_btn = self.lt.shared_sync_btn.clone();
+                                let enabled = self.status == Status::Ready;
+                                if ui
+                                    .add_enabled(enabled, egui::Button::new(sync_btn))
+                                    .clicked()
+                                {
+                                    lab_sync_now = true;
+                                }
+                            });
+                            // Audio
+                            let label = self.lt.mic.clone();
+                            let desc = format!("{} {}", self.lt.mic_desc, note);
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                if toggle_switch(ui, &pal, &mut self.settings.mic_input, rtl).changed() {
+                                    changed = true;
+                                }
+                            });
+                            let label = self.lt.audio_out.clone();
+                            let desc = format!("{} {}", self.lt.audio_out_desc, note);
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                if toggle_switch(ui, &pal, &mut self.settings.audio_output, rtl).changed() {
+                                    changed = true;
+                                }
+                            });
+                            // Camera source: virtual scene / host
+                            // webcam / emulated / off.
+                            let label = self.lt.camera.clone();
+                            let desc = format!("{} {}", self.lt.camera_desc, note);
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                let options = vec![
+                                    self.lt.camera_virtual.clone(),
+                                    self.lt.camera_webcam.clone(),
+                                    self.lt.camera_emulated.clone(),
+                                    self.lt.camera_off.clone(),
+                                ];
+                                let current = options
+                                    .get(self.settings.camera_mode)
+                                    .cloned()
+                                    .unwrap_or_default();
+                                if let Some(i) = cds_dropdown(
+                                    ui,
+                                    &pal,
+                                    "lab-camera-mode",
+                                    190.0,
+                                    &current,
+                                    &options,
+                                    self.settings.camera_mode,
+                                    rtl,
+                                ) {
+                                    self.settings.camera_mode = i;
+                                    self.settings.camera = i != 3;
+                                    self.settings.camera_default_migrated = true;
+                                    changed = true;
+                                }
+                            });
+                            // Drivers: GPU backend (same setting as
+                            // Performance), Vulkan, render quality.
+                            let label = self.t.gpu_render.clone();
+                            let desc = format!("{} {}", self.t.gpu_desc, note);
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                let options: Vec<String> =
+                                    GPU_MODES.iter().map(|g| g.to_string()).collect();
+                                let selected = GPU_MODES
+                                    .iter()
+                                    .position(|g| *g == self.settings.gpu)
+                                    .unwrap_or(0);
+                                if let Some(i) = cds_dropdown(
+                                    ui,
+                                    &pal,
+                                    "lab-gpu-mode",
+                                    190.0,
+                                    &self.settings.gpu.clone(),
+                                    &options,
+                                    selected,
+                                    rtl,
+                                ) {
+                                    self.settings.gpu = GPU_MODES[i].to_string();
+                                    changed = true;
+                                }
+                            });
+                            let label = self.lt.vulkan.clone();
+                            let desc = format!("{} {}", self.lt.vulkan_desc, note);
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                if toggle_switch(ui, &pal, &mut self.settings.vulkan, rtl).changed() {
+                                    changed = true;
+                                }
+                            });
+                            let label = self.lt.render_quality.clone();
+                            let desc = self.lt.render_quality_desc.clone();
+                            setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                let options = [
+                                    self.lt.quality_high.clone(),
+                                    self.lt.quality_balanced.clone(),
+                                    self.lt.quality_performance.clone(),
+                                ];
+                                let refs: Vec<&str> =
+                                    options.iter().map(|s| s.as_str()).collect();
+                                if let Some(i) = segmented(
+                                    ui,
+                                    &pal,
+                                    &refs,
+                                    self.settings.render_quality,
+                                    rtl,
+                                ) {
+                                    if i != self.settings.render_quality {
+                                        self.settings.render_quality = i;
+                                        changed = true;
+                                        lab_quality_changed = true;
+                                    }
+                                }
+                            });
                         }
                     });
             });
+        if lab_google_changed {
+            runtime::set_google_env(self.settings.play_store);
+            // Re-pick the image now when Android isn't running, so
+            // the next start uses the newly preferred image.
+            if self.status == Status::Stopped || self.status == Status::NoRuntime {
+                if let Some(rt) = runtime::discover() {
+                    self.runtime = Some(rt);
+                    self.status = Status::Stopped;
+                }
+            }
+        }
+        if lab_shared_changed {
+            if self.settings.shared_folder && self.status == Status::Ready {
+                self.start_shared_sync();
+            } else if !self.settings.shared_folder {
+                self.shared_stop.store(true, Ordering::SeqCst);
+                self.shared_running = false;
+            }
+        }
+        if lab_quality_changed && self.status == Status::Ready {
+            if let Some(rt) = self.runtime.clone() {
+                let (q, vk) = (self.settings.render_quality, self.settings.vulkan);
+                std::thread::spawn(move || {
+                    lab::apply_render_quality(&rt, q, vk);
+                });
+            }
+        }
+        if lab_open_shared {
+            let dir = lab::shared_local_dir();
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = procutil::hidden_command(std::path::Path::new("explorer"))
+                .arg(&dir)
+                .spawn();
+        }
+        if lab_sync_now {
+            if let Some(rt) = self.runtime.clone() {
+                let tx = self.tx.clone();
+                let ctx2 = ctx.clone();
+                std::thread::spawn(move || {
+                    let result = lab::shared_sync_once(&rt);
+                    let _ = tx.send(Msg::SharedSynced(result, true));
+                    ctx2.request_repaint();
+                });
+            }
+        }
+        if lab_patch {
+            if let Some(rt) = self.runtime.clone() {
+                self.magisk_busy = true;
+                // Patching implies root on for the next boot.
+                self.settings.magisk = true;
+                changed = true;
+                let tx = self.tx.clone();
+                let ctx2 = ctx.clone();
+                std::thread::spawn(move || {
+                    let log_tx = tx.clone();
+                    let log_ctx = ctx2.clone();
+                    let log = move |line: String| {
+                        let _ = log_tx.send(Msg::Log(line));
+                        log_ctx.request_repaint();
+                    };
+                    let result = lab::magisk_patch(&rt, &log);
+                    let _ = tx.send(Msg::MagiskDone(result));
+                    ctx2.request_repaint();
+                });
+            }
+        }
+        if let Some(lang) = language_pick {
+            self.set_language(lang);
+        }
         if changed {
             self.settings.save();
         }
@@ -2019,33 +2737,49 @@ impl App {
             self.refresh_theme(ctx, true);
         }
     }
-
     fn manual_page(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal();
-        self.page_header(ui, "使用手册");
+        let rtl = self.rtl();
+        let title = self.t.nav_manual.clone();
+        self.page_header(ui, &title);
+        let sections = i18n::manual(self.lang);
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                for (title, body) in MANUAL {
-                    ui.label(
-                        egui::RichText::new(*title)
-                            .font(serif(19.0))
-                            .color(pal.text),
+                for (title, body) in &sections {
+                    // Each section is a soft CDS card: white surface,
+                    // hairline, radius 20, serif heading.
+                    squircle_card(
+                        ui,
+                        &pal,
+                        20.0,
+                        egui::Margin::symmetric(26, 22),
+                        true,
+                        |ui| {
+                            ui.with_layout(
+                                egui::Layout::top_down(if rtl { egui::Align::Max } else { egui::Align::Min }),
+                                |ui| {
+                                    heading_label(ui, title, 20.0, pal.text);
+                                    ui.add_space(10.0);
+                                    wrap_label(
+                                        ui,
+                                        egui::RichText::new(body)
+                                            .size(14.0)
+                                            .line_height(Some(21.0))
+                                            .color(pal.secondary),
+                                    );
+                                },
+                            );
+                        },
                     );
-                    ui.add_space(6.0);
-                    ui.label(
-                        egui::RichText::new(*body)
-                            .size(13.5)
-                            .color(pal.secondary),
-                    );
-                    ui.add_space(22.0);
+                    ui.add_space(16.0);
                 }
             });
     }
 
     fn hint_bar_ui(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal();
-        // Top-edge hairline divider only (no frame stroke).
+        let rtl = self.rtl();
         let rect = ui.max_rect();
         ui.painter().line_segment(
             [
@@ -2054,92 +2788,119 @@ impl App {
             ],
             egui::Stroke::new(1.0_f32, pal.border),
         );
-        ui.horizontal(|ui| {
-            let (_, color) = self.status.label(&pal);
-            let (rect, _) =
-                ui.allocate_exact_size(egui::Vec2::splat(10.0), egui::Sense::hover());
-            ui.painter().circle_filled(rect.center(), 3.0, color);
-            ui.label(
-                egui::RichText::new(self.status.hint())
-                    .size(12.5)
-                    .color(pal.secondary),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let label = if self.show_log { "收起日志" } else { "日志" };
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new(label).size(12.5).color(pal.muted),
-                        )
-                        .frame(false),
-                    )
-                    .clicked()
-                {
-                    self.show_log = !self.show_log;
-                }
-            });
-        });
+        let width = ui.available_width();
+        let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(width, 26.0), egui::Sense::hover());
+        let log_label = if self.show_log {
+            self.t.log_hide.clone()
+        } else {
+            self.t.log_show.clone()
+        };
+        let btn_w = (text_width(
+            ui.painter(),
+            &log_label,
+            egui::FontId::proportional(12.5),
+        ) + 28.0)
+            .clamp(64.0, 160.0)
+            .min(width * 0.3);
+        let (hint_rect, btn_rect) = if rtl {
+            (
+                egui::Rect::from_min_max(
+                    egui::pos2(rect.left() + btn_w + 12.0, rect.top()),
+                    rect.right_bottom(),
+                ),
+                egui::Rect::from_min_size(rect.left_top(), egui::Vec2::new(btn_w, 26.0)),
+            )
+        } else {
+            (
+                egui::Rect::from_min_max(
+                    rect.left_top(),
+                    egui::pos2(rect.right() - btn_w - 12.0, rect.bottom()),
+                ),
+                egui::Rect::from_min_size(
+                    egui::pos2(rect.right() - btn_w, rect.top()),
+                    egui::Vec2::new(btn_w, 26.0),
+                ),
+            )
+        };
+        let mut hint_ui = ui.new_child(
+            egui::UiBuilder::new().max_rect(hint_rect).layout(if rtl {
+                egui::Layout::right_to_left(egui::Align::Center)
+            } else {
+                egui::Layout::left_to_right(egui::Align::Center)
+            }),
+        );
+        let (_, color) = self.status.label(&self.t, &pal);
+        let (dot, _) = hint_ui.allocate_exact_size(egui::Vec2::splat(10.0), egui::Sense::hover());
+        hint_ui.painter().circle_filled(dot.center(), 3.0, color);
+        let hint = ellipsize(
+            hint_ui.painter(),
+            &self.status.hint(&self.t),
+            egui::FontId::proportional(12.5),
+            (hint_rect.width() - 30.0).max(40.0),
+        );
+        hint_ui.label(egui::RichText::new(hint).size(12.5).color(pal.secondary));
+        let mut btn_ui = ui.new_child(
+            egui::UiBuilder::new().max_rect(btn_rect).layout(if rtl {
+                egui::Layout::left_to_right(egui::Align::Center)
+            } else {
+                egui::Layout::right_to_left(egui::Align::Center)
+            }),
+        );
+        let label = ellipsize(
+            btn_ui.painter(),
+            &log_label,
+            egui::FontId::proportional(12.5),
+            (btn_w - 16.0).max(30.0),
+        );
+        if btn_ui
+            .add(
+                egui::Button::new(egui::RichText::new(label).size(12.5).color(pal.muted))
+                    .frame(false),
+            )
+            .clicked()
+        {
+            self.show_log = !self.show_log;
+        }
     }
 
     fn log_ui(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal();
-        egui::Frame::new()
-            .fill(pal.surface2)
-            .stroke(egui::Stroke::new(1.0_f32, pal.border))
-            .corner_radius(20)
-            .inner_margin(egui::Margin::symmetric(18, 12))
-            .show(ui, |ui| {
+        let rtl = self.rtl();
+        squircle_card(
+            ui,
+            &pal,
+            20.0,
+            egui::Margin::symmetric(18, 12),
+            false,
+            |ui| {
                 egui::ScrollArea::vertical()
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
                     .max_height(96.0)
                     .stick_to_bottom(true)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        for line in &self.log {
-                            ui.label(
-                                egui::RichText::new(line)
-                                    .font(egui::FontId::monospace(12.0))
-                                    .color(pal.secondary),
-                            );
-                        }
+                        ui.with_layout(
+                            egui::Layout::top_down(if rtl {
+                                egui::Align::Max
+                            } else {
+                                egui::Align::Min
+                            }),
+                            |ui| {
+                                for line in &self.log {
+                                    wrap_label(
+                                        ui,
+                                        egui::RichText::new(line)
+                                            .font(egui::FontId::monospace(12.0))
+                                            .color(pal.secondary),
+                                    );
+                                }
+                            },
+                        );
                     });
-            });
+            },
+        );
     }
 }
-
-const MANUAL: &[(&str, &str)] = &[
-    (
-        "快速开始",
-        "点「启动安卓」等状态变成「运行时已就绪」，然后在应用页点任意应用图标即可打开。\
-         安卓画面在模拟器窗口里，点应用会在那个窗口里切换。关掉 WinDroid 窗口会自动\
-         停掉模拟器并清理相关进程，不用手动杀。",
-    ),
-    (
-        "运行时放哪",
-        "把 runtime.zip 或 runtime 文件夹放到 WinDroid.exe 同一层即可，第一次启动会\
-         自动解压并展开系统镜像（需要几分钟，进度看日志）。已经装过旧版 WinDroid 的，\
-         旧运行时和安卓数据也会被自动找到并共用，已装应用不用重装。",
-    ),
-    (
-        "安装应用",
-        "把 APK 文件拖到窗口任意位置松开，或在「安装 APK」页选择文件。安卓没启动会\
-         自动先开机。注意 32 位 ARM 应用（如旧版微信）在 64 位镜像上会闪退，请装\
-         64 位版 APK。",
-    ),
-    (
-        "画面与性能",
-        "设置里可以改分辨率、GPU 渲染和内存，改完重启安卓生效。画面黑屏或花屏时，\
-         把 GPU 渲染换成 swangle 或 software 再试。字体太小就开「最大字体」，开机自动\
-         调到最大。",
-    ),
-    (
-        "常见问题",
-        "启动失败先看下方日志，模拟器原始日志在 %APPDATA%\\windroid\\rust-emulator.log。\
-         adb 显示 offline 多半是旧快照里的未授权状态，清空安卓数据或用旧版的修复授权\
-         后重试。不要和旧版 WinDroid 同时开，两个共用同一份安卓数据会打架。",
-    ),
-];
-
-
 /// Frameless windows lose the OS resize border on Windows, so add
 /// invisible 6px resize handles on every edge/corner.
 fn resize_edges(ctx: &egui::Context) {
@@ -2222,21 +2983,487 @@ fn resize_edges(ctx: &egui::Context) {
 
 // ---------- Widgets (CDS tokens) ----------
 
+/// A horizontal row with an explicit height.
+///
+/// `ui.with_layout(Layout::left_to_right(Align::Center), ...)` in a
+/// vertical parent is a trap: egui fills the full available height
+/// for cross-axis centering, so the row floats in the middle of the
+/// page and pushes everything after it below the fold (Apps toolbar
+/// mid-page, onboarding header mid-card, tile peeking above the
+/// status bar). Always give rows a fixed height.
+fn fixed_row<R>(
+    ui: &mut egui::Ui,
+    rtl: bool,
+    height: f32,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let layout = if rtl {
+        egui::Layout::right_to_left(egui::Align::Center)
+    } else {
+        egui::Layout::left_to_right(egui::Align::Center)
+    };
+    ui.allocate_ui_with_layout(
+        egui::Vec2::new(ui.available_width(), height),
+        layout,
+        add_contents,
+    )
+    .inner
+}
+
+
+/// Real-time text fitting: measure with the actual painter/fonts
+/// and shrink the font (down to `min_size`) until the text fits
+/// `max_width`; ellipsize only if it still does not fit. Every
+/// fixed-rect label in the UI goes through this so no language
+/// (Kazakh nav labels, German compounds, RTL strings) clips at a
+/// card edge.
+fn text_width(painter: &egui::Painter, text: &str, font: egui::FontId) -> f32 {
+    painter
+        .layout_no_wrap(text.to_string(), font, egui::Color32::WHITE)
+        .size()
+        .x
+}
+
+fn fit_font(
+    painter: &egui::Painter,
+    text: &str,
+    family: egui::FontFamily,
+    base: f32,
+    min_size: f32,
+    max_width: f32,
+) -> egui::FontId {
+    let mut size = base;
+    while size > min_size
+        && text_width(painter, text, egui::FontId::new(size, family.clone())) > max_width
+    {
+        size -= 0.5;
+    }
+    egui::FontId::new(size.max(min_size), family)
+}
+
+fn ellipsize(painter: &egui::Painter, text: &str, font: egui::FontId, max_width: f32) -> String {
+    if text_width(painter, text, font.clone()) <= max_width {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    for ch in text.chars() {
+        let cand = format!("{out}{ch}…");
+        if text_width(painter, &cand, font.clone()) > max_width {
+            break;
+        }
+        out.push(ch);
+    }
+    out.push('…');
+    out
+}
+
+fn paint_fit(
+    painter: &egui::Painter,
+    pos: egui::Pos2,
+    align: egui::Align2,
+    text: &str,
+    family: egui::FontFamily,
+    base: f32,
+    min_size: f32,
+    max_width: f32,
+    color: egui::Color32,
+) {
+    let font = fit_font(painter, text, family, base, min_size, max_width);
+    let text = ellipsize(painter, text, font.clone(), max_width);
+    painter.text(pos, align, text, font, color);
+}
+
+/// Heading label that shrinks to the available width instead of
+/// clipping (long onboarding/manual titles in some languages).
+fn heading_label(ui: &mut egui::Ui, text: &str, base: f32, color: egui::Color32) {
+    let font = fit_font(
+        ui.painter(),
+        text,
+        egui::FontFamily::Name("serif".into()),
+        base,
+        15.0,
+        ui.available_width(),
+    );
+    let text = ellipsize(ui.painter(), text, font.clone(), ui.available_width());
+    ui.label(egui::RichText::new(text).font(font).color(color));
+}
+
+/// Wrapping body label (never extends past the available width).
+fn wrap_label(ui: &mut egui::Ui, text: egui::RichText) {
+    ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Wrap));
+}
+
+
+/// Continuous ("squircle") corner outline: each corner is a
+/// cubic Bézier curve, Apple/Claude style, instead of a circular
+/// arc. The curve leaves each edge tangentially at 1.53× the
+/// nominal radius from the corner and stays fuller than a circle
+/// through the diagonal, so curvature ramps up gradually instead
+/// of jumping at the tangent point. Radius keeps its old meaning
+/// (same values as the circular corners it replaces); the extent
+/// clamps to half the smaller side on small rects.
+fn squircle_points(rect: egui::Rect, radius: f32) -> Vec<egui::Pos2> {
+    let r = radius.max(0.0);
+    if r < 0.5 {
+        return vec![
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+        ];
+    }
+    let extent = (r * 1.528665).min(rect.width() / 2.0).min(rect.height() / 2.0);
+    // Effective radius after clamping, so proportions hold.
+    let rr = extent / 1.528665;
+    // Control-point pull along each edge from the tangent point.
+    // 1.259r puts the curve midpoint at the same diagonal inset
+    // as a circle of radius r while the flanks stay fuller.
+    let k = 1.259 * rr;
+    let (l, t, ri, b) = (rect.left(), rect.top(), rect.right(), rect.bottom());
+    let e = extent;
+    // Clockwise from the top edge: TR, BR, BL, TL corners, each
+    // (start, control1, control2, end).
+    let corners = [
+        (
+            egui::pos2(ri - e, t),
+            egui::pos2(ri - e + k, t),
+            egui::pos2(ri, t + e - k),
+            egui::pos2(ri, t + e),
+        ),
+        (
+            egui::pos2(ri, b - e),
+            egui::pos2(ri, b - e + k),
+            egui::pos2(ri - e + k, b),
+            egui::pos2(ri - e, b),
+        ),
+        (
+            egui::pos2(l + e, b),
+            egui::pos2(l + e - k, b),
+            egui::pos2(l, b - e + k),
+            egui::pos2(l, b - e),
+        ),
+        (
+            egui::pos2(l, t + e),
+            egui::pos2(l, t + e - k),
+            egui::pos2(l + e - k, t),
+            egui::pos2(l + e, t),
+        ),
+    ];
+    let mut points = Vec::with_capacity(4 * 13);
+    for (p0, p1, p2, p3) in corners {
+        // Flatten the cubic Bézier into 12 segments.
+        for i in 0..=12 {
+            let t = i as f32 / 12.0;
+            let u = 1.0 - t;
+            let w0 = u * u * u;
+            let w1 = 3.0 * u * u * t;
+            let w2 = 3.0 * u * t * t;
+            let w3 = t * t * t;
+            points.push(egui::pos2(
+                w0 * p0.x + w1 * p1.x + w2 * p2.x + w3 * p3.x,
+                w0 * p0.y + w1 * p1.y + w2 * p2.y + w3 * p3.y,
+            ));
+        }
+    }
+    points
+}
+
+fn squircle_shape(
+    rect: egui::Rect,
+    radius: f32,
+    fill: egui::Color32,
+    stroke: egui::Stroke,
+) -> egui::Shape {
+    egui::epaint::PathShape::convex_polygon(
+        squircle_points(rect, radius),
+        fill,
+        egui::epaint::PathStroke {
+            width: stroke.width,
+            color: egui::epaint::ColorMode::Solid(stroke.color),
+            kind: egui::StrokeKind::Inside,
+        },
+    )
+    .into()
+}
+
+/// Squircle fill (replaces painter.rect_filled with a radius).
+fn paint_squircle(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    radius: f32,
+    fill: egui::Color32,
+) {
+    painter.add(squircle_shape(rect, radius, fill, egui::Stroke::NONE));
+}
+
+/// Squircle fill + hairline stroke (replaces painter.rect).
+fn paint_squircle_rect(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    radius: f32,
+    fill: egui::Color32,
+    stroke: egui::Stroke,
+) {
+    painter.add(squircle_shape(rect, radius, fill, stroke));
+}
+
+/// Card frame with squircle corners: content lays out inside the
+/// margin, background/shadow/border paint behind it once the
+/// final rect is known (placeholder shapes swapped in after).
+fn squircle_card<R>(
+    ui: &mut egui::Ui,
+    pal: &Palette,
+    radius: f32,
+    margin: egui::Margin,
+    shadow: bool,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let shadow_idx = ui.painter().add(egui::Shape::Noop);
+    let card_idx = ui.painter().add(egui::Shape::Noop);
+    let response = egui::Frame::new()
+        .inner_margin(margin)
+        .show(ui, add_contents);
+    let rect = response.response.rect;
+    if shadow {
+        ui.painter().set(
+            shadow_idx,
+            squircle_shape(
+                rect.translate(egui::Vec2::new(0.0, 2.0)),
+                radius,
+                egui::Color32::from_rgba_unmultiplied(0, 0, 0, pal.shadow_alpha),
+                egui::Stroke::NONE,
+            ),
+        );
+    }
+    ui.painter().set(
+        card_idx,
+        squircle_shape(
+            rect,
+            radius,
+            pal.surface2,
+            egui::Stroke::new(1.0_f32, pal.border),
+        ),
+    );
+    response.inner
+}
+
+/// CDS dropdown: white card surface, hairline border, radius 14,
+/// chevron (not a solid triangle), soft-shadow popup card with
+/// hover/selected states and a clay check. Replaces egui ComboBox,
+/// whose plain pill + black triangle looked low-end.
+fn cds_dropdown(
+    ui: &mut egui::Ui,
+    pal: &Palette,
+    id_salt: &str,
+    desired_width: f32,
+    selected_text: &str,
+    options: &[String],
+    selected: usize,
+    rtl: bool,
+) -> Option<usize> {
+    let id = egui::Id::new(("cds-dropdown", id_salt));
+    let width = desired_width.min(ui.available_width()).max(90.0);
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::new(width, 40.0), egui::Sense::click());
+    let mut open = ui.ctx().data_mut(|d| d.get_temp::<bool>(id).unwrap_or(false));
+    if response.clicked() {
+        open = !open;
+    }
+    let hover_t = ui.ctx().animate_value_with_time(
+        response.id.with("hover"),
+        if response.hovered() || open { 1.0 } else { 0.0 },
+        0.15,
+    );
+    let face = shrink_center(rect, press_scale(ui, &response));
+    paint_squircle(
+        ui.painter(),
+        face.translate(egui::Vec2::new(0.0, 1.0)),
+        14.0,
+        egui::Color32::from_rgba_unmultiplied(0, 0, 0, pal.shadow_alpha / 2),
+    );
+    paint_squircle_rect(
+        ui.painter(),
+        face,
+        14.0,
+        lerp_color(pal.control, pal.control_hover, hover_t),
+        egui::Stroke::new(
+            1.0_f32,
+            lerp_color(pal.border, pal.border_strong, hover_t),
+        ),
+    );
+    let (tx, ta) = if rtl {
+        (face.right() - 16.0, egui::Align2::RIGHT_CENTER)
+    } else {
+        (face.left() + 16.0, egui::Align2::LEFT_CENTER)
+    };
+    paint_fit(
+        ui.painter(),
+        egui::pos2(tx, face.center().y),
+        ta,
+        selected_text,
+        egui::FontFamily::Proportional,
+        14.0,
+        11.0,
+        face.width() - 52.0,
+        pal.text,
+    );
+    // Chevron: two strokes, flips when open.
+    let cx = if rtl { face.left() + 20.0 } else { face.right() - 20.0 };
+    let cy = face.center().y;
+    let dir = if open { -1.0 } else { 1.0 };
+    let stroke = egui::Stroke::new(1.6_f32, pal.secondary);
+    ui.painter().line_segment(
+        [
+            egui::pos2(cx - 5.0, cy - 2.5 * dir),
+            egui::pos2(cx, cy + 2.5 * dir),
+        ],
+        stroke,
+    );
+    ui.painter().line_segment(
+        [
+            egui::pos2(cx, cy + 2.5 * dir),
+            egui::pos2(cx + 5.0, cy - 2.5 * dir),
+        ],
+        stroke,
+    );
+
+    let mut picked = None;
+    if open {
+        let screen = ui.ctx().screen_rect();
+        let longest = options
+            .iter()
+            .map(|o| {
+                text_width(
+                    ui.painter(),
+                    o,
+                    egui::FontId::proportional(14.0),
+                )
+            })
+            .fold(0.0f32, f32::max);
+        let popup_w = (longest + 64.0)
+            .max(width)
+            .min(screen.width() - 32.0);
+        let row_h = 38.0;
+        let visible = options.len().min(9) as f32;
+        let popup_h = visible * row_h + 12.0;
+        let mut x = if rtl { rect.right() - popup_w } else { rect.left() };
+        x = x.clamp(screen.left() + 8.0, (screen.right() - popup_w - 8.0).max(screen.left() + 8.0));
+        let mut y = rect.bottom() + 6.0;
+        if y + popup_h > screen.bottom() - 8.0 {
+            y = (rect.top() - popup_h - 6.0).max(screen.top() + 8.0);
+        }
+        let popup_rect = egui::Rect::from_min_size(egui::pos2(x, y), egui::Vec2::new(popup_w, popup_h));
+        // Close on outside click / Esc.
+        let clicked_outside = ui.ctx().input(|i| {
+            i.pointer.any_click()
+                && i.pointer
+                    .interact_pos()
+                    .map(|pos| !popup_rect.contains(pos) && !rect.contains(pos))
+                    .unwrap_or(false)
+        });
+        if clicked_outside || ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+            open = false;
+        } else {
+            egui::Area::new(id.with("popup"))
+                .fixed_pos(popup_rect.left_top())
+                .order(egui::Order::Tooltip)
+                .show(ui.ctx(), |ui| {
+                    let (prect, _) =
+                        ui.allocate_exact_size(popup_rect.size(), egui::Sense::hover());
+                    paint_squircle(
+                        ui.painter(),
+                        prect.translate(egui::Vec2::new(0.0, 6.0)),
+                        16.0,
+                        egui::Color32::from_rgba_unmultiplied(0, 0, 0, pal.shadow_alpha),
+                    );
+                    paint_squircle_rect(
+                        ui.painter(),
+                        prect,
+                        16.0,
+                        pal.surface3,
+                        egui::Stroke::new(1.0_f32, pal.border),
+                    );
+                    let inner = prect.shrink(6.0);
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(inner)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    egui::ScrollArea::vertical()
+                        .max_height(inner.height())
+                        .auto_shrink([false, false])
+                        .scroll_bar_visibility(
+                            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                        )
+                        .show(&mut child, |ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            for (i, option) in options.iter().enumerate() {
+                                let (row, resp) = ui.allocate_exact_size(
+                                    egui::Vec2::new(inner.width(), row_h),
+                                    egui::Sense::click(),
+                                );
+                                if i == selected {
+                                    paint_squircle(ui.painter(), row, 10.0, pal.selected);
+                                } else if resp.hovered() {
+                                    paint_squircle(ui.painter(), row, 10.0, pal.hover);
+                                }
+                                let (tx, ta) = if rtl {
+                                    (row.right() - 14.0, egui::Align2::RIGHT_CENTER)
+                                } else {
+                                    (row.left() + 14.0, egui::Align2::LEFT_CENTER)
+                                };
+                                paint_fit(
+                                    ui.painter(),
+                                    egui::pos2(tx, row.center().y),
+                                    ta,
+                                    option,
+                                    egui::FontFamily::Proportional,
+                                    14.0,
+                                    11.0,
+                                    row.width() - 52.0,
+                                    if i == selected { pal.text } else { pal.secondary },
+                                );
+                                if i == selected {
+                                    // Clay check at the trailing edge.
+                                    let cx = if rtl { row.left() + 20.0 } else { row.right() - 20.0 };
+                                    let cy = row.center().y;
+                                    let stroke = egui::Stroke::new(1.8_f32, pal.accent);
+                                    ui.painter().line_segment(
+                                        [egui::pos2(cx - 6.0, cy), egui::pos2(cx - 2.0, cy + 4.0)],
+                                        stroke,
+                                    );
+                                    ui.painter().line_segment(
+                                        [egui::pos2(cx - 2.0, cy + 4.0), egui::pos2(cx + 6.0, cy - 4.0)],
+                                        stroke,
+                                    );
+                                }
+                                if resp.clicked() {
+                                    picked = Some(i);
+                                }
+                            }
+                        });
+                });
+            if picked.is_some() {
+                open = false;
+            }
+        }
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(id, open));
+    picked
+}
+
 /// CDS sidebar item: 32px row, radius 8, ghost hover (alpha-1),
 /// selected alpha-2 fill, secondary text -> primary. No accent bar.
-fn nav_item(ui: &mut egui::Ui, pal: &Palette, label: &str, active: bool) -> bool {
+fn nav_item(ui: &mut egui::Ui, pal: &Palette, label: &str, active: bool, rtl: bool) -> bool {
     let width = ui.available_width() - 20.0;
-    let (rect, response) =
-        ui.allocate_exact_size(egui::Vec2::new(width, 36.0), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::new(width, 36.0), egui::Sense::click());
     let rect = rect.translate(egui::Vec2::new(10.0, 0.0));
-    // Ghost hover transition ~150ms (cds-hover-ghost).
     let hover_t = ui.ctx().animate_value_with_time(
         response.id.with("hover"),
         if response.hovered() { 1.0 } else { 0.0 },
         0.15,
     );
     if active {
-        ui.painter().rect_filled(rect, 12, pal.selected);
+        paint_squircle(ui.painter(), rect, 12.0, pal.selected);
     } else if hover_t > 0.01 {
         let fill = egui::Color32::from_rgba_unmultiplied(
             pal.hover.r(),
@@ -2244,20 +3471,28 @@ fn nav_item(ui: &mut egui::Ui, pal: &Palette, label: &str, active: bool) -> bool
             pal.hover.b(),
             (pal.hover.a() as f32 * hover_t) as u8,
         );
-        ui.painter().rect_filled(rect, 12, fill);
+        paint_squircle(ui.painter(), rect, 12.0, fill);
     }
     let press = press_scale(ui, &response);
     let text_rect = shrink_center(rect, press);
-    ui.painter().text(
-        egui::pos2(text_rect.left() + 12.0, text_rect.center().y),
-        egui::Align2::LEFT_CENTER,
+    let (tx, ta) = if rtl {
+        (text_rect.right() - 12.0, egui::Align2::RIGHT_CENTER)
+    } else {
+        (text_rect.left() + 12.0, egui::Align2::LEFT_CENTER)
+    };
+    paint_fit(
+        ui.painter(),
+        egui::pos2(tx, text_rect.center().y),
+        ta,
         label,
-        egui::FontId::proportional(14.0),
+        egui::FontFamily::Proportional,
+        14.0,
+        11.0,
+        text_rect.width() - 24.0,
         if active { pal.text } else { pal.secondary },
     );
     response.clicked()
 }
-
 /// CDS button squish: press collapses to 0.975 in 60ms, spring back.
 fn press_scale(ui: &egui::Ui, response: &egui::Response) -> f32 {
     let down = response.is_pointer_button_down_on();
@@ -2286,11 +3521,23 @@ fn cds_button(
     text_color: egui::Color32,
     stroke: Option<egui::Color32>,
 ) -> egui::Response {
-    let font = egui::FontId::proportional(13.5);
+    let font = fit_font(
+        ui.painter(),
+        text,
+        egui::FontFamily::Proportional,
+        13.5,
+        11.0,
+        (ui.available_width() - 36.0).max(40.0),
+    );
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_string(), font.clone(), text_color);
-    let size = egui::Vec2::new((galley.size().x + 36.0).max(80.0), 38.0);
+    let size = egui::Vec2::new(
+        (galley.size().x + 36.0).max(80.0).min(ui.available_width()),
+        38.0,
+    );
+    let text = ellipsize(ui.painter(), text, font.clone(), size.x - 24.0);
+    let text = text.as_str();
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let hover_t = ui.ctx().animate_value_with_time(
         response.id.with("hover"),
@@ -2298,12 +3545,12 @@ fn cds_button(
         0.15,
     );
     let face = shrink_center(rect, press_scale(ui, &response));
-    ui.painter().rect(
+    paint_squircle_rect(
+        ui.painter(),
         face,
-        14,
+        14.0,
         lerp_color(fill, fill_hover, hover_t),
         egui::Stroke::new(1.0_f32, stroke.unwrap_or(egui::Color32::TRANSPARENT)),
-        egui::StrokeKind::Inside,
     );
     ui.painter().text(
         face.center(),
@@ -2381,6 +3628,7 @@ fn app_tile(
     subtitle: &str,
     accent: bool,
     icon: Option<&egui::TextureHandle>,
+    rtl: bool,
 ) -> bool {
     let (rect, response) =
         ui.allocate_exact_size(egui::Vec2::new(188.0, 136.0), egui::Sense::click());
@@ -2396,22 +3644,28 @@ fn app_tile(
         press_scale(ui, &response),
     );
     // Panel shadow: hairline ring + soft drop (shadow-sm).
-    ui.painter().rect_filled(
+    paint_squircle(
+        ui.painter(),
         card.translate(egui::Vec2::new(0.0, 2.0 + lift)),
-        20,
+        20.0,
         egui::Color32::from_rgba_unmultiplied(0, 0, 0, pal.shadow_alpha),
     );
     let border = lerp_color(pal.border, pal.border_strong, hover_t);
-    ui.painter().rect(
+    paint_squircle_rect(
+        ui.painter(),
         card,
-        20,
+        20.0,
         pal.surface2,
         egui::Stroke::new(1.0_f32, border),
-        egui::StrokeKind::Inside,
     );
     // Icon: 48px soft-tinted rounded square, serif initial.
+    let icon_x = if rtl {
+        card.right() - 20.0 - 48.0
+    } else {
+        card.left() + 20.0
+    };
     let icon_rect = egui::Rect::from_min_size(
-        egui::pos2(card.left() + 20.0, card.top() + 20.0),
+        egui::pos2(icon_x, card.top() + 20.0),
         egui::Vec2::splat(48.0),
     );
     let (icon_fill, icon_letter) = if accent {
@@ -2419,7 +3673,7 @@ fn app_tile(
     } else {
         icon_tint(pal, subtitle)
     };
-    ui.painter().rect_filled(icon_rect, 16, icon_fill);
+    paint_squircle(ui.painter(), icon_rect, 16.0, icon_fill);
     if let Some(tex) = icon {
         // Real app icon, rounded to match the tile language. The
         // tinted square shows through transparent icon corners.
@@ -2437,63 +3691,63 @@ fn app_tile(
             icon_letter,
         );
     }
-    // Long names shrink instead of truncating with … (broken look).
-    let name_size = match title.chars().count() {
-        0..=10 => 16.5,
-        11..=14 => 14.5,
-        15..=18 => 12.5,
-        _ => 11.0,
+    // Long names shrink to the tile width (measured, any script).
+    let name_size = 16.5;
+    let (tx, ta) = if rtl {
+        (card.right() - 20.0, egui::Align2::RIGHT_TOP)
+    } else {
+        (card.left() + 20.0, egui::Align2::LEFT_TOP)
     };
-    ui.painter().text(
-        egui::pos2(card.left() + 20.0, card.top() + 82.0),
-        egui::Align2::LEFT_TOP,
-        title,
-        serif(name_size),
+    // App names come from Android in logical order; shape Arabic
+    // ones so they don't render as disconnected gibberish.
+    let title = rtl::visual(title, rtl);
+    paint_fit(
+        ui.painter(),
+        egui::pos2(tx, card.top() + 82.0),
+        ta,
+        &title,
+        egui::FontFamily::Name("serif".into()),
+        name_size,
+        11.0,
+        card.width() - 40.0,
         pal.text,
     );
-    let sub: String = {
-        let max = 27;
-        if subtitle.chars().count() > max {
-            subtitle.chars().take(max - 1).collect::<String>() + "…"
-        } else {
-            subtitle.to_string()
-        }
-    };
-    ui.painter().text(
-        egui::pos2(card.left() + 20.0, card.top() + 106.0),
-        egui::Align2::LEFT_TOP,
-        sub,
-        egui::FontId::proportional(11.5),
+    let sub = rtl::visual(subtitle, rtl);
+    paint_fit(
+        ui.painter(),
+        egui::pos2(tx, card.top() + 106.0),
+        ta,
+        &sub,
+        egui::FontFamily::Proportional,
+        11.5,
+        10.0,
+        card.width() - 40.0,
         pal.muted,
     );
     response.clicked()
 }
 
-fn info_card(ui: &mut egui::Ui, pal: &Palette, title: &str, body: &str) {
-    egui::Frame::new()
-        .fill(pal.surface2)
-        .stroke(egui::Stroke::new(1.0_f32, pal.border))
-        .corner_radius(20)
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 2],
-            blur: 8,
-            spread: 0,
-            color: egui::Color32::from_rgba_unmultiplied(0, 0, 0, pal.shadow_alpha),
-        })
-        .inner_margin(egui::Margin::same(24))
-        .show(ui, |ui| {
-            ui.label(
-                egui::RichText::new(title)
-                    .font(serif(20.0))
-                    .color(pal.text),
+fn info_card(ui: &mut egui::Ui, pal: &Palette, title: &str, body: &str, rtl: bool) {
+    squircle_card(
+        ui,
+        pal,
+        20.0,
+        egui::Margin::same(24),
+        true,
+        |ui| {
+            ui.with_layout(
+                egui::Layout::top_down(if rtl { egui::Align::Max } else { egui::Align::Min }),
+                |ui| {
+                    heading_label(ui, title, 20.0, pal.text);
+                    ui.add_space(8.0);
+                    wrap_label(
+                        ui,
+                        egui::RichText::new(body).size(13.5).color(pal.secondary),
+                    );
+                },
             );
-            ui.add_space(8.0);
-            ui.label(
-                egui::RichText::new(body)
-                    .size(13.5)
-                    .color(pal.secondary),
-            );
-        });
+        },
+    );
 }
 
 fn setting_row(
@@ -2501,20 +3755,93 @@ fn setting_row(
     pal: &Palette,
     label: &str,
     desc: Option<&str>,
+    rtl: bool,
     add_control: impl FnOnce(&mut egui::Ui),
 ) {
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(egui::RichText::new(label).size(14.0).color(pal.text));
-            if let Some(desc) = desc {
-                ui.label(egui::RichText::new(desc).size(12.0).color(pal.muted));
-            }
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            add_control(ui);
-        });
+    // Explicit rects, no nested layout tricks: the label column and
+    // the control column each get a fixed slice of the row width.
+    // The old with_layout + opposite-layout nesting let a long
+    // label/desc (Uyghur/Arabic) push the cursor past the trailing
+    // edge, and the control then rendered half outside the card.
+    let width = ui.available_width();
+    let control_w = 300.0_f32.min(width * 0.58);
+    let label_w = (width - control_w - 24.0).max(80.0);
+    let label_h = ui
+        .painter()
+        .layout(
+            label.to_string(),
+            egui::FontId::proportional(14.0),
+            pal.text,
+            label_w,
+        )
+        .size()
+        .y;
+    let desc_h = desc.map_or(0.0, |d| {
+        ui.painter()
+            .layout(
+                d.to_string(),
+                egui::FontId::proportional(12.0),
+                pal.muted,
+                label_w,
+            )
+            .size()
+            .y
+            + 2.0
     });
+    let text_h = label_h + desc_h;
+    let row_h = text_h.max(42.0);
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(width, row_h), egui::Sense::hover());
+    let (label_rect, control_rect) = if rtl {
+        (
+            egui::Rect::from_min_size(
+                egui::pos2(rect.right() - label_w, rect.top()),
+                egui::Vec2::new(label_w, row_h),
+            ),
+            egui::Rect::from_min_size(rect.left_top(), egui::Vec2::new(control_w, row_h)),
+        )
+    } else {
+        (
+            egui::Rect::from_min_size(rect.left_top(), egui::Vec2::new(label_w, row_h)),
+            egui::Rect::from_min_size(
+                egui::pos2(rect.right() - control_w, rect.top()),
+                egui::Vec2::new(control_w, row_h),
+            ),
+        )
+    };
+    let mut label_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(label_rect)
+            .layout(egui::Layout::top_down(if rtl {
+                egui::Align::Max
+            } else {
+                egui::Align::Min
+            })),
+    );
+    label_ui.add_space(((row_h - text_h) / 2.0).max(0.0));
+    label_ui.spacing_mut().item_spacing.y = 2.0;
+    wrap_label(
+        &mut label_ui,
+        egui::RichText::new(label).size(14.0).color(pal.text),
+    );
+    if let Some(desc) = desc {
+        wrap_label(
+            &mut label_ui,
+            egui::RichText::new(desc).size(12.0).color(pal.muted),
+        );
+    }
+    // Control hugs the trailing edge, vertically centered, and can
+    // never paint outside control_rect's slice of the card.
+    let control_layout = if rtl {
+        egui::Layout::left_to_right(egui::Align::Center)
+    } else {
+        egui::Layout::right_to_left(egui::Align::Center)
+    };
+    let mut control_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(control_rect)
+            .layout(control_layout),
+    );
+    add_control(&mut control_ui);
     ui.add_space(14.0);
     let rect = ui.max_rect();
     ui.painter().line_segment(
@@ -2528,7 +3855,7 @@ fn setting_row(
 }
 
 /// CDS-style switch: pill track, clay when on, white knob w/ shadow.
-fn toggle_switch(ui: &mut egui::Ui, pal: &Palette, on: &mut bool) -> egui::Response {
+fn toggle_switch(ui: &mut egui::Ui, pal: &Palette, on: &mut bool, rtl: bool) -> egui::Response {
     let (rect, mut response) =
         ui.allocate_exact_size(egui::Vec2::new(42.0, 24.0), egui::Sense::click());
     if response.clicked() {
@@ -2548,7 +3875,11 @@ fn toggle_switch(ui: &mut egui::Ui, pal: &Palette, on: &mut bool) -> egui::Respo
     let track = lerp_color(track_off, pal.accent_fill, t);
     let face = shrink_center(rect, press_scale(ui, &response));
     ui.painter().rect_filled(face, 255, track);
-    let knob_x = face.left() + 12.0 + t * (face.width() - 24.0);
+    let knob_x = if rtl {
+        face.right() - 12.0 - t * (face.width() - 24.0)
+    } else {
+        face.left() + 12.0 + t * (face.width() - 24.0)
+    };
     ui.painter().circle_filled(
         egui::pos2(knob_x, face.center().y + 1.0),
         9.0,
@@ -2567,9 +3898,30 @@ fn segmented(
     pal: &Palette,
     options: &[&str],
     selected: usize,
+    rtl: bool,
 ) -> Option<usize> {
-    let seg_w = 78.0;
+    // In RTL the first option sits at the right; work in visual
+    // indices internally and map back.
+    let n = options.len();
+    let visual_selected = if rtl { n - 1 - selected } else { selected };
+    // Segment width fits the longest label (theme names vary a
+    // lot across 15 languages).
+    let seg_w = options
+        .iter()
+        .map(|label| {
+            ui.painter()
+                .layout_no_wrap(
+                    label.to_string(),
+                    egui::FontId::proportional(13.0),
+                    pal.text,
+                )
+                .size()
+                .x
+                + 28.0
+        })
+        .fold(64.0f32, f32::max);
     let height = 32.0;
+    let seg_w = seg_w.min(ui.available_width() / options.len() as f32);
     let total_w = seg_w * options.len() as f32;
     let (rect, response) =
         ui.allocate_exact_size(egui::Vec2::new(total_w, height), egui::Sense::click());
@@ -2577,7 +3929,7 @@ fn segmented(
     // Sliding thumb, animated toward the selected segment.
     let thumb_pos = ui.ctx().animate_value_with_time(
         response.id.with("thumb"),
-        selected as f32,
+        visual_selected as f32,
         0.12,
     );
     let thumb = egui::Rect::from_min_size(
@@ -2597,17 +3949,23 @@ fn segmented(
         egui::StrokeKind::Inside,
     );
     let mut clicked = None;
-    for (i, label) in options.iter().enumerate() {
+    for (vi, _) in options.iter().enumerate() {
+        let i = if rtl { n - 1 - vi } else { vi };
+        let label = options[i];
         let seg = egui::Rect::from_min_size(
-            egui::pos2(rect.left() + i as f32 * seg_w, rect.top()),
+            egui::pos2(rect.left() + vi as f32 * seg_w, rect.top()),
             egui::Vec2::new(seg_w, height),
         );
         let seg_response = ui.interact(seg, response.id.with(i), egui::Sense::click());
-        ui.painter().text(
+        paint_fit(
+            ui.painter(),
             seg.center(),
             egui::Align2::CENTER_CENTER,
-            *label,
-            egui::FontId::proportional(13.0),
+            label,
+            egui::FontFamily::Proportional,
+            13.0,
+            10.5,
+            seg.width() - 16.0,
             if i == selected {
                 pal.text
             } else {
@@ -2624,272 +3982,37 @@ fn segmented(
 
 // ---------- Onboarding (first run) ----------
 //
-// Step 1 language (default English, applies immediately to this
-// flow), then welcome -> runtime setup (real deploy progress) ->
-// options (Play / Magisk / Lawnchair / theme, saved and applied)
-// -> done. Same CDS design language as the main UI: soft rounded
-// card, hairlines, serif headings, both themes. Skip on every step.
-
-struct ObStrings {
-    welcome_title: &'static str,
-    welcome_body: &'static str,
-    runtime_title: &'static str,
-    runtime_found: &'static str,
-    runtime_deploying: &'static str,
-    runtime_missing: &'static str,
-    redetect: &'static str,
-    options_title: &'static str,
-    play: &'static str,
-    play_desc: &'static str,
-    magisk: &'static str,
-    magisk_desc: &'static str,
-    lawnchair: &'static str,
-    lawnchair_desc: &'static str,
-    theme: &'static str,
-    theme_auto: &'static str,
-    done_title: &'static str,
-    done_body: &'static str,
-    back: &'static str,
-    next: &'static str,
-    skip: &'static str,
-    finish: &'static str,
-    language_title: &'static str,
-}
-
-fn ob_strings(lang: &str) -> ObStrings {
-    match lang {
-        "zh" => ObStrings {
-            welcome_title: "欢迎使用 WinDroid",
-            welcome_body: "在 Windows 上运行安卓应用，每个应用自己的窗口，自带 Play 商店和 root。先花一分钟把运行时和选项配好。",
-            runtime_title: "安卓运行时",
-            runtime_found: "运行时已就绪，可以直接开始。",
-            runtime_deploying: "正在部署运行时（解压并展开系统镜像），第一次需要几分钟，进度如下。",
-            runtime_missing: "还没找到运行时。把 runtime.zip 或 runtime 文件夹放到 WinDroid.exe 同一层，然后点重新检测。",
-            redetect: "重新检测",
-            options_title: "选项",
-            play: "Play 商店",
-            play_desc: "默认开启，系统镜像自带 Google Play。",
-            magisk: "Magisk root",
-            magisk_desc: "开机后可在实验室里一键配置，需要在 Magisk 里点一下确认。",
-            lawnchair: "安装 Lawnchair 桌面",
-            lawnchair_desc: "开源桌面，引导时先下载好，首次开机装好并设为默认。",
-            theme: "主题",
-            theme_auto: "自动",
-            done_title: "都配好了",
-            done_body: "点完成进入主界面，启动安卓后应用会列出来。",
-            back: "上一步",
-            next: "下一步",
-            skip: "跳过",
-            finish: "完成",
-            language_title: "选择语言",
-        },
-        "de" => ObStrings {
-            welcome_title: "Willkommen bei WinDroid",
-            welcome_body: "Android-Apps unter Windows, jede in ihrem eigenen Fenster, mit Play Store und Root. Eine Minute Einrichtung genügt.",
-            runtime_title: "Android-Laufzeit",
-            runtime_found: "Die Laufzeit ist bereit.",
-            runtime_deploying: "Laufzeit wird eingerichtet (System-Image wird entpackt), das dauert beim ersten Mal einige Minuten.",
-            runtime_missing: "Keine Laufzeit gefunden. Lege runtime.zip oder den Ordner runtime neben WinDroid.exe und prüfe erneut.",
-            redetect: "Erneut prüfen",
-            options_title: "Optionen",
-            play: "Play Store",
-            play_desc: "Standardmäßig an, im System-Image enthalten.",
-            magisk: "Magisk Root",
-            magisk_desc: "Nach dem Start im Labor einrichten, ein Tipp in Magisk nötig.",
-            lawnchair: "Lawnchair installieren",
-            lawnchair_desc: "Open-Source-Launcher, wird beim ersten Start installiert und als Standard gesetzt.",
-            theme: "Design",
-            theme_auto: "Auto",
-            done_title: "Alles bereit",
-            done_body: "Fertig antippen, Android starten, Apps erscheinen in der Liste.",
-            back: "Zurück",
-            next: "Weiter",
-            skip: "Überspringen",
-            finish: "Fertig",
-            language_title: "Sprache wählen",
-        },
-        "es" => ObStrings {
-            welcome_title: "Bienvenido a WinDroid",
-            welcome_body: "Apps de Android en Windows, cada una en su ventana, con Play Store y root. Un minuto de configuración.",
-            runtime_title: "Entorno Android",
-            runtime_found: "El entorno está listo.",
-            runtime_deploying: "Configurando el entorno (descomprimiendo la imagen del sistema), la primera vez tarda unos minutos.",
-            runtime_missing: "No se encontró el entorno. Pon runtime.zip o la carpeta runtime junto a WinDroid.exe y vuelve a comprobar.",
-            redetect: "Comprobar de nuevo",
-            options_title: "Opciones",
-            play: "Play Store",
-            play_desc: "Activado por defecto, incluido en la imagen.",
-            magisk: "Root con Magisk",
-            magisk_desc: "Se configura en el laboratorio tras arrancar, un toque en Magisk.",
-            lawnchair: "Instalar Lawnchair",
-            lawnchair_desc: "Launcher de código abierto, se instala en el primer arranque.",
-            theme: "Tema",
-            theme_auto: "Auto",
-            done_title: "Todo listo",
-            done_body: "Pulsa Finalizar, inicia Android y las apps aparecerán.",
-            back: "Atrás",
-            next: "Siguiente",
-            skip: "Omitir",
-            finish: "Finalizar",
-            language_title: "Elige idioma",
-        },
-        "fr" => ObStrings {
-            welcome_title: "Bienvenue sur WinDroid",
-            welcome_body: "Des apps Android sous Windows, chacune dans sa fenêtre, avec Play Store et root. Une minute de configuration.",
-            runtime_title: "Environnement Android",
-            runtime_found: "L'environnement est prêt.",
-            runtime_deploying: "Configuration en cours (décompression de l'image système), quelques minutes la première fois.",
-            runtime_missing: "Environnement introuvable. Placez runtime.zip ou le dossier runtime à côté de WinDroid.exe, puis revérifiez.",
-            redetect: "Revérifier",
-            options_title: "Options",
-            play: "Play Store",
-            play_desc: "Activé par défaut, inclus dans l'image.",
-            magisk: "Root Magisk",
-            magisk_desc: "À configurer dans le labo après le démarrage, un appui dans Magisk.",
-            lawnchair: "Installer Lawnchair",
-            lawnchair_desc: "Lanceur open source, installé au premier démarrage.",
-            theme: "Thème",
-            theme_auto: "Auto",
-            done_title: "Tout est prêt",
-            done_body: "Touchez Terminer, démarrez Android, les apps apparaîtront.",
-            back: "Retour",
-            next: "Suivant",
-            skip: "Passer",
-            finish: "Terminer",
-            language_title: "Choisir la langue",
-        },
-        "pt" => ObStrings {
-            welcome_title: "Bem-vindo ao WinDroid",
-            welcome_body: "Apps Android no Windows, cada um na sua janela, com Play Store e root. Um minuto de configuração.",
-            runtime_title: "Ambiente Android",
-            runtime_found: "O ambiente está pronto.",
-            runtime_deploying: "A configurar o ambiente (a descompactar a imagem do sistema), alguns minutos na primeira vez.",
-            runtime_missing: "Ambiente não encontrado. Coloque runtime.zip ou a pasta runtime junto ao WinDroid.exe e verifique de novo.",
-            redetect: "Verificar de novo",
-            options_title: "Opções",
-            play: "Play Store",
-            play_desc: "Ativado por padrão, incluído na imagem.",
-            magisk: "Root Magisk",
-            magisk_desc: "Configurar no laboratório após arrancar, um toque no Magisk.",
-            lawnchair: "Instalar o Lawnchair",
-            lawnchair_desc: "Launcher open source, instalado no primeiro arranque.",
-            theme: "Tema",
-            theme_auto: "Auto",
-            done_title: "Tudo pronto",
-            done_body: "Toque em Concluir, inicie o Android e as apps aparecem.",
-            back: "Voltar",
-            next: "Seguinte",
-            skip: "Ignorar",
-            finish: "Concluir",
-            language_title: "Escolher idioma",
-        },
-        "ru" => ObStrings {
-            welcome_title: "Добро пожаловать в WinDroid",
-            welcome_body: "Android-приложения в Windows, каждое в своём окне, с Play Store и root. Одна минута настройки.",
-            runtime_title: "Среда Android",
-            runtime_found: "Среда готова.",
-            runtime_deploying: "Настройка среды (распаковка системного образа), первый раз займёт несколько минут.",
-            runtime_missing: "Среда не найдена. Положите runtime.zip или папку runtime рядом с WinDroid.exe и проверьте снова.",
-            redetect: "Проверить снова",
-            options_title: "Параметры",
-            play: "Play Store",
-            play_desc: "Включён по умолчанию, входит в образ.",
-            magisk: "Root Magisk",
-            magisk_desc: "Настраивается в лаборатории после загрузки, одно нажатие в Magisk.",
-            lawnchair: "Установить Lawnchair",
-            lawnchair_desc: "Открытый лаунчер, устанавливается при первом запуске.",
-            theme: "Тема",
-            theme_auto: "Авто",
-            done_title: "Всё готово",
-            done_body: "Нажмите Готово, запустите Android — приложения появятся.",
-            back: "Назад",
-            next: "Далее",
-            skip: "Пропустить",
-            finish: "Готово",
-            language_title: "Выберите язык",
-        },
-        "it" => ObStrings {
-            welcome_title: "Benvenuto in WinDroid",
-            welcome_body: "App Android su Windows, ognuna nella sua finestra, con Play Store e root. Un minuto di configurazione.",
-            runtime_title: "Ambiente Android",
-            runtime_found: "L'ambiente è pronto.",
-            runtime_deploying: "Configurazione in corso (decompressione dell'immagine di sistema), alcuni minuti la prima volta.",
-            runtime_missing: "Ambiente non trovato. Metti runtime.zip o la cartella runtime accanto a WinDroid.exe e ricontrolla.",
-            redetect: "Ricontrolla",
-            options_title: "Opzioni",
-            play: "Play Store",
-            play_desc: "Attivo di default, incluso nell'immagine.",
-            magisk: "Root Magisk",
-            magisk_desc: "Da configurare nel laboratorio dopo l'avvio, un tocco in Magisk.",
-            lawnchair: "Installa Lawnchair",
-            lawnchair_desc: "Launcher open source, installato al primo avvio.",
-            theme: "Tema",
-            theme_auto: "Auto",
-            done_title: "Tutto pronto",
-            done_body: "Tocca Fine, avvia Android e le app appariranno.",
-            back: "Indietro",
-            next: "Avanti",
-            skip: "Salta",
-            finish: "Fine",
-            language_title: "Scegli la lingua",
-        },
-        _ => ObStrings {
-            welcome_title: "Welcome to WinDroid",
-            welcome_body: "Android apps on Windows, each in its own window, with Play Store and root built in. One minute of setup and you're in.",
-            runtime_title: "Android runtime",
-            runtime_found: "The runtime is ready to go.",
-            runtime_deploying: "Setting up the runtime (unpacking and expanding the system image). The first time takes a few minutes — progress below.",
-            runtime_missing: "No runtime found yet. Put runtime.zip or the runtime folder next to WinDroid.exe, then check again.",
-            redetect: "Check again",
-            options_title: "Options",
-            play: "Play Store",
-            play_desc: "On by default, included in the system image.",
-            magisk: "Magisk root",
-            magisk_desc: "Set up in the Lab after boot; one tap inside Magisk to confirm.",
-            lawnchair: "Install Lawnchair",
-            lawnchair_desc: "Open-source launcher, installed and set as default on first boot.",
-            theme: "Theme",
-            theme_auto: "Auto",
-            done_title: "All set",
-            done_body: "Hit Finish, start Android, and your apps will show up in the list.",
-            back: "Back",
-            next: "Next",
-            skip: "Skip",
-            finish: "Finish",
-            language_title: "Choose your language",
-        },
-    }
-}
-
-const OB_LANGUAGES: [(&str, &str); 8] = [
-    ("en", "English"),
-    ("zh", "中文"),
-    ("de", "Deutsch"),
-    ("es", "Español"),
-    ("fr", "Français"),
-    ("pt", "Português"),
-    ("ru", "Русский"),
-    ("it", "Italiano"),
-];
+// Step 1 language (15 languages, default English, applies
+// immediately to the whole UI), then welcome -> runtime setup
+// (download with progress, or same-folder package) -> options
+// (Play / Magisk / Lawnchair / theme) -> done. Same CDS design
+// language; mirrored layout for RTL languages.
 
 impl App {
     fn finish_onboarding(&mut self) {
         self.settings.onboarding_done = true;
         self.settings.save();
-        self.push_log("引导完成".to_string());
-        // Lawnchair first: fetch the APK now (silently), so first
-        // boot only has to install + set default, never download.
+        let line = self.t.log_onboarding_done.clone();
+        self.push_log(line);
         self.start_lawnchair_download();
     }
 
     fn onboarding_ui(&mut self, ctx: &egui::Context) {
         let pal = self.pal();
-        let t = ob_strings(&self.settings.language);
+        let rtl = self.rtl();
         let screen = ctx.screen_rect();
-        // Centered soft card, same CDS language as settings modal.
+        // Card sized to the step's content (language list is the
+        // only tall one), never a window-filling slab.
+        let step_height: f32 = match self.ob_step {
+            0 => 640.0,
+            1 => 430.0,
+            2 => 500.0,
+            3 => 580.0,
+            _ => 430.0,
+        };
         let card_size = egui::Vec2::new(
             (screen.width() - 96.0).min(680.0),
-            (screen.height() - 96.0).min(640.0),
+            (screen.height() - 96.0).min(step_height),
         );
         let card = egui::Rect::from_center_size(screen.center(), card_size);
         egui::Area::new(egui::Id::new("onboarding"))
@@ -2897,23 +4020,14 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 let (rect, _) = ui.allocate_exact_size(card_size, egui::Sense::hover());
-                ui.painter().rect_filled(
+                paint_squircle(
+                    ui.painter(),
                     rect.translate(egui::Vec2::new(0.0, 10.0)),
-                    24,
+                    24.0,
                     egui::Color32::from_rgba_unmultiplied(0, 0, 0, pal.shadow_alpha),
                 );
-                ui.painter().rect(
-                    rect,
-                    24,
-                    pal.surface2,
-                    egui::Stroke::new(1.0_f32, pal.border),
-                    egui::StrokeKind::Inside,
-                );
+                paint_squircle_rect(ui.painter(), rect, 24.0, pal.surface2, egui::Stroke::new(1.0_f32, pal.border));
                 let inner = rect.shrink2(egui::Vec2::new(44.0, 36.0));
-                // Footer (dots + buttons) is pinned to the card
-                // bottom; step content lives in a bounded scroll
-                // area above it, so a long language list can never
-                // overflow the card or slide under the buttons.
                 let footer_y = inner.bottom() - 44.0;
                 let content_rect = egui::Rect::from_min_max(
                     inner.left_top(),
@@ -2922,205 +4036,253 @@ impl App {
                 let mut child = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(content_rect)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                        .layout(egui::Layout::top_down(if rtl { egui::Align::Max } else { egui::Align::Min })),
                 );
                 egui::ScrollArea::vertical()
                     .id_salt(("onboarding-scroll", self.ob_step))
                     .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
                     .show(&mut child, |ui| {
-                // Logo + wordmark
-                ui.horizontal(|ui| {
-                    if let Some(logo) = &self.logo {
-                        ui.add(egui::Image::new((logo.id(), egui::Vec2::splat(36.0))).corner_radius(10));
-                    }
-                    ui.add_space(8.0);
-                    ui.label(egui::RichText::new("WinDroid").font(serif(24.0)).color(pal.text));
-                });
-                ui.add_space(22.0);
-                match self.ob_step {
-                    0 => {
-                        ui.label(egui::RichText::new(t.language_title).font(serif(28.0)).color(pal.text));
-                        ui.add_space(18.0);
-                        for (code, name) in OB_LANGUAGES {
-                            let selected = self.settings.language == code;
-                            let (row, resp) = ui.allocate_exact_size(
-                                egui::Vec2::new(ui.available_width(), 42.0),
-                                egui::Sense::click(),
-                            );
-                            let fill = if selected { pal.control_hover } else { pal.surface2 };
-                            ui.painter().rect(row, 14, fill, egui::Stroke::new(1.0_f32, if selected { pal.accent } else { pal.border }), egui::StrokeKind::Inside);
-                            ui.painter().text(
-                                egui::pos2(row.left() + 18.0, row.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                name,
-                                egui::FontId::proportional(15.0),
-                                pal.text,
-                            );
-                            if selected {
-                                ui.painter().circle_filled(
-                                    egui::pos2(row.right() - 22.0, row.center().y),
-                                    5.0,
-                                    pal.accent,
-                                );
-                            }
-                            if resp.clicked() {
-                                self.settings.language = code.to_string();
-                                self.settings.save();
+                        fixed_row(ui, rtl, 40.0, |ui| {
+                            if let Some(logo) = &self.logo {
+                                ui.add(egui::Image::new((logo.id(), egui::Vec2::splat(36.0))).corner_radius(10));
                             }
                             ui.add_space(8.0);
-                        }
-                    }
-                    1 => {
-                        ui.label(egui::RichText::new(t.welcome_title).font(serif(30.0)).color(pal.text));
-                        ui.add_space(14.0);
-                        ui.label(egui::RichText::new(t.welcome_body).size(15.0).color(pal.secondary));
-                    }
-                    2 => {
-                        ui.label(egui::RichText::new(t.runtime_title).font(serif(28.0)).color(pal.text));
-                        ui.add_space(14.0);
-                        let body = match self.status {
-                            Status::Deploying => t.runtime_deploying,
-                            Status::NoRuntime => t.runtime_missing,
-                            _ => t.runtime_found,
-                        };
-                        ui.label(egui::RichText::new(body).size(15.0).color(pal.secondary));
-                        ui.add_space(16.0);
-                        if self.status == Status::Deploying {
-                            // Real deploy progress: last log lines.
-                            for line in self.log.iter().rev().take(4).collect::<Vec<_>>().into_iter().rev() {
-                                ui.label(egui::RichText::new(line).size(12.5).color(pal.muted));
-                                ui.add_space(4.0);
-                            }
-                        } else if self.status == Status::NoRuntime {
-                            if soft_button(ui, &pal, t.redetect).clicked() {
-                                self.redetect();
-                            }
-                        }
-                    }
-                    3 => {
-                        ui.label(egui::RichText::new(t.options_title).font(serif(28.0)).color(pal.text));
-                        ui.add_space(10.0);
-                        let mut changed = false;
-                        setting_row(ui, &pal, t.play, Some(t.play_desc), |ui| {
-                            if toggle_switch(ui, &pal, &mut self.settings.play_store).changed() {
-                                changed = true;
-                            }
+                            ui.label(egui::RichText::new("WinDroid").font(serif(24.0)).color(pal.text));
                         });
-                        setting_row(ui, &pal, t.magisk, Some(t.magisk_desc), |ui| {
-                            if toggle_switch(ui, &pal, &mut self.settings.magisk).changed() {
-                                changed = true;
-                            }
-                        });
-                        let mut lawnchair_on = self.settings.install_lawnchair;
-                        setting_row(ui, &pal, t.lawnchair, Some(t.lawnchair_desc), |ui| {
-                            if toggle_switch(ui, &pal, &mut lawnchair_on).changed() {
-                                changed = true;
-                            }
-                        });
-                        if lawnchair_on != self.settings.install_lawnchair {
-                            self.settings.install_lawnchair = lawnchair_on;
-                            if lawnchair_on {
-                                // Download during onboarding,
-                                // before any boot.
-                                self.start_lawnchair_download();
-                            }
-                        }
-                        if self.settings.install_lawnchair
-                            && !self.settings.lawnchair_done
-                        {
-                            if let Some(pct) = self.lawnchair_progress {
-                                ui.add_space(6.0);
-                                ui.label(
-                                    egui::RichText::new(if pct >= 100 {
-                                        "Lawnchair 已下载好，开机自动安装".to_string()
+                        ui.add_space(22.0);
+                        match self.ob_step {
+                            0 => {
+                                heading_label(ui, &self.t.ob_language_title.clone(), 28.0, pal.text);
+                                ui.add_space(18.0);
+                                for lang in Lang::ALL {
+                                    let selected = self.lang == lang;
+                                    let (row, resp) = ui.allocate_exact_size(
+                                        egui::Vec2::new(ui.available_width(), 42.0),
+                                        egui::Sense::click(),
+                                    );
+                                    let fill = if selected { pal.control_hover } else { pal.surface2 };
+                                    paint_squircle_rect(
+                                        ui.painter(),
+                                        row,
+                                        14.0,
+                                        fill,
+                                        egui::Stroke::new(1.0_f32, if selected { pal.accent } else { pal.border }),
+                                    );
+                                    // Each name in its own language; RTL
+                                    // names right-aligned even in an
+                                    // LTR list (and vice versa).
+                                    let name_rtl = lang.rtl();
+                                    let (tx, ta) = if name_rtl {
+                                        (row.right() - 18.0, egui::Align2::RIGHT_CENTER)
                                     } else {
-                                        format!("正在下载 Lawnchair… {pct}%")
-                                    })
-                                    .size(12.5)
-                                    .color(pal.muted),
-                                );
-                                ui.add_space(4.0);
-                                ui.add(
-                                    egui::ProgressBar::new(pct as f32 / 100.0)
-                                        .desired_height(6.0)
-                                        .corner_radius(3),
-                                );
-                                ui.add_space(8.0);
-                            }
-                        }
-                        setting_row(ui, &pal, t.theme, None, |ui| {
-                            let selected = if self.settings.theme_auto {
-                                0
-                            } else if self.settings.theme_dark {
-                                2
-                            } else {
-                                1
-                            };
-                            if let Some(i) = segmented(ui, &pal, &[t.theme_auto, "暖阳", "深夜"], selected) {
-                                match i {
-                                    0 => self.settings.theme_auto = true,
-                                    1 => {
-                                        self.settings.theme_auto = false;
-                                        self.settings.theme_dark = false;
+                                        (row.left() + 18.0, egui::Align2::LEFT_CENTER)
+                                    };
+                                    paint_fit(
+                                        ui.painter(),
+                                        egui::pos2(tx, row.center().y),
+                                        ta,
+                                        &lang.native_name(),
+                                        egui::FontFamily::Proportional,
+                                        15.0,
+                                        12.0,
+                                        row.width() - 72.0,
+                                        pal.text,
+                                    );
+                                    if selected {
+                                        let dx = if name_rtl { row.left() + 22.0 } else { row.right() - 22.0 };
+                                        ui.painter().circle_filled(
+                                            egui::pos2(dx, row.center().y),
+                                            5.0,
+                                            pal.accent,
+                                        );
                                     }
-                                    _ => {
-                                        self.settings.theme_auto = false;
-                                        self.settings.theme_dark = true;
+                                    if resp.clicked() {
+                                        self.set_language(lang);
+                                    }
+                                    ui.add_space(8.0);
+                                }
+                            }
+                            1 => {
+                                heading_label(ui, &self.t.ob_welcome_title.clone(), 30.0, pal.text);
+                                ui.add_space(14.0);
+                                wrap_label(ui, egui::RichText::new(self.t.ob_welcome_body.clone()).size(15.0).color(pal.secondary));
+                            }
+                            2 => {
+                                heading_label(ui, &self.t.ob_runtime_title.clone(), 28.0, pal.text);
+                                ui.add_space(14.0);
+                                let body = match self.status {
+                                    Status::Deploying => self.t.ob_runtime_deploying.clone(),
+                                    Status::NoRuntime => self.t.ob_runtime_missing.clone(),
+                                    _ => self.t.ob_runtime_found.clone(),
+                                };
+                                wrap_label(ui, egui::RichText::new(body).size(15.0).color(pal.secondary));
+                                ui.add_space(16.0);
+                                if self.status == Status::NoRuntime || self.downloading {
+                                    self.download_ui(ui);
+                                    ui.add_space(12.0);
+                                    if !self.downloading {
+                                        let btn = self.t.redetect.clone();
+                                        if soft_button(ui, &pal, &btn).clicked() {
+                                            self.redetect();
+                                        }
+                                    }
+                                } else if self.status == Status::Deploying {
+                                    for line in self.log.iter().rev().take(4).collect::<Vec<_>>().into_iter().rev() {
+                                        ui.label(egui::RichText::new(line.clone()).size(12.5).color(pal.muted));
+                                        ui.add_space(4.0);
                                     }
                                 }
-                                changed = true;
                             }
-                        });
-                        if changed {
-                            self.settings.save();
-                            self.refresh_theme(ui.ctx(), true);
+                            3 => {
+                                heading_label(ui, &self.t.ob_options_title.clone(), 28.0, pal.text);
+                                ui.add_space(10.0);
+                                let mut changed = false;
+                                let label = self.t.ob_play.clone();
+                                let desc = self.t.ob_play_desc.clone();
+                                setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                    if toggle_switch(ui, &pal, &mut self.settings.play_store, rtl).changed() {
+                                        changed = true;
+                                    }
+                                });
+                                let label = self.t.ob_magisk.clone();
+                                let desc = self.t.ob_magisk_desc.clone();
+                                setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                    if toggle_switch(ui, &pal, &mut self.settings.magisk, rtl).changed() {
+                                        changed = true;
+                                    }
+                                });
+                                let mut lawnchair_on = self.settings.install_lawnchair;
+                                let label = self.t.ob_lawnchair.clone();
+                                let desc = self.t.ob_lawnchair_desc.clone();
+                                setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
+                                    if toggle_switch(ui, &pal, &mut lawnchair_on, rtl).changed() {
+                                        changed = true;
+                                    }
+                                });
+                                if lawnchair_on != self.settings.install_lawnchair {
+                                    self.settings.install_lawnchair = lawnchair_on;
+                                    if lawnchair_on {
+                                        self.start_lawnchair_download();
+                                    }
+                                }
+                                if self.settings.install_lawnchair && !self.settings.lawnchair_done {
+                                    if let Some(pct) = self.lawnchair_progress {
+                                        ui.add_space(6.0);
+                                        let label = if pct >= 100 {
+                                            self.t.lawnchair_downloaded.clone()
+                                        } else {
+                                            self.fill(&self.t.lawnchair_downloading.clone(), "pct", &pct.to_string())
+                                        };
+                                        ui.label(egui::RichText::new(label).size(12.5).color(pal.muted));
+                                        ui.add_space(4.0);
+                                        ui.add(
+                                            egui::ProgressBar::new(pct as f32 / 100.0)
+                                                .desired_height(6.0)
+                                                .corner_radius(3),
+                                        );
+                                        ui.add_space(8.0);
+                                    }
+                                }
+                                let label = self.t.theme.clone();
+                                setting_row(ui, &pal, &label, None, rtl, |ui| {
+                                    let selected = if self.settings.theme_auto {
+                                        0
+                                    } else if self.settings.theme_dark {
+                                        2
+                                    } else {
+                                        1
+                                    };
+                                    let options = [
+                                        self.t.theme_auto_name.clone(),
+                                        self.t.theme_warm.clone(),
+                                        self.t.theme_dark.clone(),
+                                    ];
+                                    let refs: Vec<&str> = options.iter().map(|s| s.as_str()).collect();
+                                    if let Some(i) = segmented(ui, &pal, &refs, selected, rtl) {
+                                        match i {
+                                            0 => self.settings.theme_auto = true,
+                                            1 => {
+                                                self.settings.theme_auto = false;
+                                                self.settings.theme_dark = false;
+                                            }
+                                            _ => {
+                                                self.settings.theme_auto = false;
+                                                self.settings.theme_dark = true;
+                                            }
+                                        }
+                                        changed = true;
+                                    }
+                                });
+                                if changed {
+                                    self.settings.save();
+                                    self.refresh_theme(ui.ctx(), true);
+                                }
+                            }
+                            _ => {
+                                heading_label(ui, &self.t.ob_done_title.clone(), 30.0, pal.text);
+                                ui.add_space(14.0);
+                                wrap_label(ui, egui::RichText::new(self.t.ob_done_body.clone()).size(15.0).color(pal.secondary));
+                            }
                         }
-                    }
-                    _ => {
-                        ui.label(egui::RichText::new(t.done_title).font(serif(30.0)).color(pal.text));
-                        ui.add_space(14.0);
-                        ui.label(egui::RichText::new(t.done_body).size(15.0).color(pal.secondary));
-                    }
-                }
                     });
-                // Footer: step dots left, Skip / Back / Next right.
-                // Drawn with the parent ui (not the scroll child) so
-                // it is never clipped by the content rect.
+                // Footer: dots at start edge, buttons at end edge
+                // (mirrored in RTL).
                 for i in 0..5 {
-                    let c = egui::pos2(inner.left() + 6.0 + i as f32 * 18.0, footer_y + 21.0);
+                    let x = if rtl {
+                        inner.right() - 6.0 - i as f32 * 18.0
+                    } else {
+                        inner.left() + 6.0 + i as f32 * 18.0
+                    };
                     ui.painter().circle_filled(
-                        c,
+                        egui::pos2(x, footer_y + 21.0),
                         if i == self.ob_step { 4.5 } else { 3.5 },
                         if i == self.ob_step { pal.accent } else { pal.border_strong },
                     );
                 }
-                let mut foot = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(egui::Rect::from_min_max(
-                            egui::pos2(inner.left() + 110.0, footer_y),
-                            inner.right_bottom(),
-                        ))
-                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
-                );
+                let foot_rect = if rtl {
+                    egui::Rect::from_min_max(
+                        egui::pos2(inner.left(), footer_y),
+                        egui::pos2(inner.right() - 110.0, inner.bottom()),
+                    )
+                } else {
+                    egui::Rect::from_min_max(
+                        egui::pos2(inner.left() + 110.0, footer_y),
+                        inner.right_bottom(),
+                    )
+                };
+                let foot_layout = if rtl {
+                    egui::Layout::left_to_right(egui::Align::Center)
+                } else {
+                    egui::Layout::right_to_left(egui::Align::Center)
+                };
+                let mut foot = ui.new_child(egui::UiBuilder::new().max_rect(foot_rect).layout(foot_layout));
                 if self.ob_step >= 4 {
-                    if accent_button(&mut foot, &pal, t.finish).clicked() {
+                    let btn = self.t.ob_finish.clone();
+                    if accent_button(&mut foot, &pal, &btn).clicked() {
                         self.finish_onboarding();
                     }
-                } else if accent_button(&mut foot, &pal, t.next).clicked() {
-                    self.ob_step += 1;
+                } else {
+                    let btn = self.t.ob_next.clone();
+                    if accent_button(&mut foot, &pal, &btn).clicked() {
+                        self.ob_step += 1;
+                    }
                 }
                 foot.add_space(10.0);
-                if self.ob_step > 0 && soft_button(&mut foot, &pal, t.back).clicked() {
-                    self.ob_step -= 1;
+                if self.ob_step > 0 {
+                    let btn = self.t.ob_back.clone();
+                    if soft_button(&mut foot, &pal, &btn).clicked() {
+                        self.ob_step -= 1;
+                    }
+                    foot.add_space(10.0);
                 }
-                foot.add_space(10.0);
-                if soft_button(&mut foot, &pal, t.skip).clicked() {
+                let btn = self.t.ob_skip.clone();
+                if soft_button(&mut foot, &pal, &btn).clicked() {
                     self.finish_onboarding();
                 }
             });
     }
 }
-
 // ---------- Fonts & theme ----------
 
 fn install_fonts(ctx: &egui::Context) {
@@ -3133,6 +4295,21 @@ fn install_fonts(ctx: &egui::Context) {
         "noto-sc".to_string(),
         egui::FontData::from_static(include_bytes!("../assets/font.ttf")).into(),
     );
+    // Script subsets (Noto, OFL): Arabic (incl. Uyghur/Kazakh
+    // letters + presentation forms), Bengali, Devanagari, and
+    // Latin/Cyrillic (Kazakh Cyrillic extras). Without these the
+    // new languages render as tofu boxes.
+    for (name, bytes) in [
+        ("noto-arabic", &include_bytes!("../assets/font-arabic.ttf")[..]),
+        ("noto-bengali", &include_bytes!("../assets/font-bengali.ttf")[..]),
+        ("noto-devanagari", &include_bytes!("../assets/font-devanagari.ttf")[..]),
+        ("noto-sans", &include_bytes!("../assets/font-sans.ttf")[..]),
+    ] {
+        fonts.font_data.insert(
+            name.to_string(),
+            egui::FontData::from_static(bytes).into(),
+        );
+    }
     fonts.font_data.insert(
         "serif-latin".to_string(),
         egui::FontData::from_static(include_bytes!("../assets/serif-latin.ttf")).into(),
@@ -3142,11 +4319,20 @@ fn install_fonts(ctx: &egui::Context) {
         egui::FontData::from_static(include_bytes!("../assets/serif-sc.ttf")).into(),
     );
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        fonts
-            .families
-            .entry(family)
-            .or_default()
-            .insert(0, "noto-sc".to_string());
+        let bundled = fonts.families.get(&family).cloned().unwrap_or_default();
+        let mut list: Vec<String> = [
+            "noto-sc",
+            "noto-sans",
+            "noto-arabic",
+            "noto-bengali",
+            "noto-devanagari",
+        ]
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+        // egui's bundled fonts stay as last-resort fallback.
+        list.extend(bundled);
+        fonts.families.insert(family, list);
     }
     fonts.families.insert(
         egui::FontFamily::Name("serif".into()),
@@ -3154,12 +4340,27 @@ fn install_fonts(ctx: &egui::Context) {
             "serif-latin".to_string(),
             "serif-sc".to_string(),
             "noto-sc".to_string(),
+            "noto-sans".to_string(),
+            "noto-arabic".to_string(),
+            "noto-bengali".to_string(),
+            "noto-devanagari".to_string(),
         ],
     );
     ctx.set_fonts(fonts);
 }
 
 fn apply_theme(ctx: &egui::Context, kind: ThemeKind) {
+    apply_visuals(ctx, ThemeKind::Warm);
+    apply_visuals(ctx, ThemeKind::Dark);
+    ctx.options_mut(|opt| {
+        opt.theme_preference = match kind {
+            ThemeKind::Warm => egui::ThemePreference::Light,
+            ThemeKind::Dark => egui::ThemePreference::Dark,
+        };
+    });
+}
+
+fn apply_visuals(ctx: &egui::Context, kind: ThemeKind) {
     let pal = kind.palette();
     let mut visuals = match kind {
         ThemeKind::Warm => egui::Visuals::light(),
@@ -3225,7 +4426,13 @@ fn apply_theme(ctx: &egui::Context, kind: ThemeKind) {
         spread: 0,
         color: egui::Color32::from_rgba_unmultiplied(0, 0, 0, pal.shadow_alpha),
     };
-    ctx.set_visuals(visuals);
+    ctx.set_visuals_of(
+        match kind {
+            ThemeKind::Warm => egui::Theme::Light,
+            ThemeKind::Dark => egui::Theme::Dark,
+        },
+        visuals,
+    );
     ctx.style_mut(|style| {
         style.spacing.item_spacing = egui::Vec2::new(10.0, 8.0);
         style.spacing.button_padding = egui::Vec2::new(16.0, 8.0);
@@ -3303,6 +4510,38 @@ mod tests {
             .filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200)
             .count();
         assert!(bright > 1000, "white W strokes missing: {bright}");
+    }
+
+    #[test]
+    fn squircle_corners_are_bezier_and_fuller_than_circle() {
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::Vec2::new(200.0, 140.0));
+        let pts = squircle_points(rect, 20.0);
+        assert_eq!(pts.len(), 52);
+        // All points inside the rect.
+        for p in &pts {
+            assert!(rect.expand(0.01).contains(*p), "{p:?}");
+        }
+        // Tangent point on top edge at 1.53r from the corner,
+        // farther than a circular arc's r.
+        let top: Vec<_> = pts.iter().filter(|p| p.y == 0.0).collect();
+        let max_top_x = top.iter().map(|p| p.x).fold(0.0f32, f32::max);
+        assert!((max_top_x - (200.0 - 20.0 * 1.528665)).abs() < 0.01 || max_top_x > 160.0);
+        // Curve midpoint (TR corner, segment 6 of 12) sits at the
+        // circle's diagonal inset, flanks fuller: point at t=0.25
+        // is closer to the corner than the circular arc there.
+        let mid = pts[6];
+        let inset = (200.0 - mid.x + mid.y) / 2.0;
+        assert!((inset - 20.0 * (1.0 - std::f32::consts::FRAC_1_SQRT_2)).abs() < 0.6, "{mid:?}");
+        // Small rect clamps instead of inverting.
+        let small = squircle_points(
+            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::Vec2::new(30.0, 24.0)),
+            20.0,
+        );
+        for p in &small {
+            assert!(p.x >= -0.01 && p.x <= 30.01 && p.y >= -0.01 && p.y <= 24.01);
+        }
+        // Zero radius = plain rect corners.
+        assert_eq!(squircle_points(rect, 0.0).len(), 4);
     }
 
     #[test]

@@ -9,11 +9,12 @@
 //! (declared-complete-but-wasn't, guessed minimum sizes) must not
 //! come back.
 
+use crate::i18n::{log_fill, log_strings};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     // ureq defaults to the Rustls provider; we compiled native-tls
     // (Windows SChannel), so select it explicitly.
     ureq::Agent::config_builder()
@@ -60,7 +61,7 @@ pub fn download_resumable(
 ) -> Result<PathBuf, String> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|e| format!("建下载目录失败：{e}"))?;
+            .map_err(|e| log_fill(&log_fill(&log_strings().err_create, "what", "download"), "error", &e.to_string()))?;
     }
     // Append, don't replace the extension: runtime.zip.part-00 and
     // part-01 must not share one .part file.
@@ -79,11 +80,11 @@ pub fn download_resumable(
     if have > 0 {
         req = req.header("Range", &format!("bytes={have}-"));
     }
-    let mut resp = req.call().map_err(|e| format!("下载请求失败：{e}"))?;
+    let mut resp = req.call().map_err(|e| log_fill(&log_fill(&log_strings().err_failed, "what", "download"), "error", &e.to_string()))?;
     let status = resp.status().as_u16();
     let resumed = status == 206 && have > 0;
     if status != 200 && !resumed {
-        return Err(format!("下载失败：服务器返回 HTTP {status}"));
+        return Err(log_fill(&log_strings().err_http, "status", &status.to_string()));
     }
     if !resumed {
         have = 0; // server ignored Range; full body follows
@@ -95,10 +96,10 @@ pub fn download_resumable(
         std::fs::OpenOptions::new()
             .append(true)
             .open(&part)
-            .map_err(|e| format!("打开下载文件失败：{e}"))?
+            .map_err(|e| log_fill(&log_fill(&log_strings().err_open, "what", &part.display().to_string()), "error", &e.to_string()))?
     } else {
         std::fs::File::create(&part)
-            .map_err(|e| format!("建下载文件失败：{e}"))?
+            .map_err(|e| log_fill(&log_fill(&log_strings().err_create, "what", &part.display().to_string()), "error", &e.to_string()))?
     };
     let mut reader = resp.body_mut().as_reader();
     let mut buf = vec![0u8; 256 * 1024];
@@ -111,12 +112,12 @@ pub fn download_resumable(
     loop {
         let n = reader
             .read(&mut buf)
-            .map_err(|e| format!("下载中断（已保留进度，可重试续传）：{e}"))?;
+            .map_err(|e| log_fill(&log_strings().err_download_interrupted, "error", &e.to_string()))?;
         if n == 0 {
             break;
         }
         file.write_all(&buf[..n])
-            .map_err(|e| format!("写下载文件失败：{e}"))?;
+            .map_err(|e| log_fill(&log_fill(&log_strings().err_write, "what", &part.display().to_string()), "error", &e.to_string()))?;
         done += n as u64;
         if last_report.elapsed() >= std::time::Duration::from_millis(250) {
             let dt = last_report.elapsed().as_secs_f64();
@@ -134,44 +135,43 @@ pub fn download_resumable(
     // Completeness: exact size when known, never a guessed minimum.
     if let Some(size) = total {
         if done < size {
-            return Err(format!(
-                "下载不完整：{done}/{size} 字节（进度已保留，重试点续传）"
+            return Err(log_fill(
+                &log_fill(&log_strings().err_incomplete, "done", &done.to_string()),
+                "size",
+                &size.to_string(),
             ));
         }
         if done > size {
             let _ = std::fs::remove_file(&part);
-            return Err("下载文件大小对不上，已删除，请重新下载".to_string());
+            return Err(log_strings().err_size_mismatch);
         }
     }
     if done == 0 {
         let _ = std::fs::remove_file(&part);
-        return Err("下载失败：文件是空的".to_string());
+        return Err(log_strings().err_empty);
     }
     if let Some(want) = expected_sha256 {
         let got = sha256_file(&part)?;
         if !got.eq_ignore_ascii_case(want) {
             let _ = std::fs::remove_file(&part);
-            return Err(
-                "下载文件校验失败（SHA-256 对不上），已删除，请重新下载"
-                    .to_string(),
-            );
+            return Err(log_strings().err_checksum);
         }
     }
     let _ = std::fs::remove_file(dest);
-    std::fs::rename(&part, dest).map_err(|e| format!("保存下载文件失败：{e}"))?;
+    std::fs::rename(&part, dest).map_err(|e| log_fill(&log_fill(&log_strings().err_write, "what", &dest.display().to_string()), "error", &e.to_string()))?;
     progress(Progress { done, total, speed });
     Ok(dest.to_path_buf())
 }
 
 pub fn sha256_file(path: &Path) -> Result<String, String> {
     let mut file =
-        std::fs::File::open(path).map_err(|e| format!("打开文件校验失败：{e}"))?;
+        std::fs::File::open(path).map_err(|e| log_fill(&log_fill(&log_strings().err_open, "what", &path.display().to_string()), "error", &e.to_string()))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     loop {
         let n = file
             .read(&mut buf)
-            .map_err(|e| format!("读文件校验失败：{e}"))?;
+            .map_err(|e| log_fill(&log_fill(&log_strings().err_read, "what", &path.display().to_string()), "error", &e.to_string()))?;
         if n == 0 {
             break;
         }
@@ -217,21 +217,21 @@ pub fn fetch_runtime_parts() -> Result<Vec<RuntimePart>, String> {
         .header("User-Agent", "WinDroid/1.0.0")
         .header("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| format!("查不到最新运行时包（网络问题？）：{e}"))?;
+        .map_err(|e| log_fill(&log_strings().err_release, "error", &e.to_string()))?;
     let body = resp
         .body_mut()
         .read_to_string()
-        .map_err(|e| format!("读发布信息失败：{e}"))?;
+        .map_err(|e| log_fill(&log_strings().err_release, "error", &e.to_string()))?;
     parse_runtime_parts(&body)
 }
 
 pub fn parse_runtime_parts(json: &str) -> Result<Vec<RuntimePart>, String> {
     let v: serde_json::Value =
-        serde_json::from_str(json).map_err(|e| format!("发布信息解析失败：{e}"))?;
+        serde_json::from_str(json).map_err(|e| log_fill(&log_strings().err_release, "error", &e.to_string()))?;
     let assets = v
         .get("assets")
         .and_then(|a| a.as_array())
-        .ok_or("发布信息里没有附件列表")?;
+        .ok_or_else(|| log_fill(&log_strings().err_release, "error", "no assets"))?;
     let mut parts: Vec<RuntimePart> = Vec::new();
     for a in assets {
         let name = a.get("name").and_then(|n| n.as_str()).unwrap_or("");
@@ -266,10 +266,7 @@ pub fn parse_runtime_parts(json: &str) -> Result<Vec<RuntimePart>, String> {
     }
     parts.sort_by(|a, b| a.name.cmp(&b.name));
     if parts.is_empty() {
-        return Err(
-            "最新发布里没有运行时包（runtime.zip），请手动把 runtime.zip 放到 exe 同一层"
-                .to_string(),
-        );
+        return Err(log_strings().err_no_asset);
     }
     Ok(parts)
 }

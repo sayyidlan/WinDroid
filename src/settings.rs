@@ -62,6 +62,41 @@ pub struct Settings {
     /// Lawnchair auto-install already done once.
     #[serde(default)]
     pub lawnchair_done: bool,
+    /// Custom runtime download URL; empty = official GitHub Release.
+    #[serde(default)]
+    pub runtime_url: String,
+    // ---- Lab （实验室） ----
+    /// Shared folder two-way sync while Android runs.
+    #[serde(default = "default_true")]
+    pub shared_folder: bool,
+    /// Host microphone into Android (hw.audioInput).
+    #[serde(default = "default_true")]
+    pub mic_input: bool,
+    /// Android audio out to host speakers (hw.audioOutput).
+    #[serde(default = "default_true")]
+    pub audio_output: bool,
+    /// Virtual/emulated cameras (hw.camera.*). Legacy on/off,
+    /// kept in sync with camera_mode.
+    #[serde(default = "default_true")]
+    pub camera: bool,
+    /// Back camera source: 0 virtual scene, 1 host webcam
+    /// (webcam0, the default), 2 emulated, 3 off.
+    #[serde(default = "default_camera_mode")]
+    pub camera_mode: usize,
+    /// One-time migration: settings written before webcam became
+    /// the default carry camera_mode 0 (virtual scene) without the
+    /// user ever choosing it; flip those to webcam once. Choosing
+    /// virtual scene in Lab afterwards sets this and sticks.
+    #[serde(default)]
+    pub camera_default_migrated: bool,
+    /// Host Vulkan driver for apps; off = -feature -Vulkan.
+    #[serde(default = "default_true")]
+    pub vulkan: bool,
+    /// Render quality: 0 high (skiavk), 1 balanced (skiagl),
+    /// 2 performance (legacy opengl). Applied via
+    /// debug.hwui.renderer after boot.
+    #[serde(default = "default_quality")]
+    pub render_quality: usize,
 }
 
 fn default_language() -> String {
@@ -70,6 +105,14 @@ fn default_language() -> String {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_camera_mode() -> usize {
+    1 // host webcam (webcam0)
+}
+
+fn default_quality() -> usize {
+    1
 }
 
 impl Default for Settings {
@@ -90,6 +133,15 @@ impl Default for Settings {
             magisk: false,
             install_lawnchair: true,
             lawnchair_done: false,
+            runtime_url: String::new(),
+            shared_folder: true,
+            mic_input: true,
+            audio_output: true,
+            camera: true,
+            camera_mode: 1,
+            camera_default_migrated: true,
+            vulkan: true,
+            render_quality: 1,
         }
     }
 }
@@ -114,6 +166,25 @@ impl Settings {
         s.memory_mb = s.memory_mb.clamp(1024, 16384);
         s.cores = s.cores.clamp(1, 16);
         s.data_mb = s.data_mb.clamp(2048, 65536);
+        if s.render_quality > 2 {
+            s.render_quality = 1;
+        }
+        if s.camera_mode > 3 {
+            s.camera_mode = 1;
+        }
+        // Legacy settings with camera off and no mode recorded.
+        if !s.camera && s.camera_mode == 0 {
+            s.camera_mode = 3;
+        }
+        // Virtual scene was the old default and renders green
+        // blocks without its room assets; Sayyid doesn't want it.
+        // Migrate untouched old settings to the host webcam once.
+        if !s.camera_default_migrated {
+            if s.camera && s.camera_mode == 0 {
+                s.camera_mode = 1;
+            }
+            s.camera_default_migrated = true;
+        }
         s
     }
 
@@ -170,5 +241,6 @@ mod tests {
         assert!(GPU_MODES.contains(&s.gpu.as_str()));
         assert!(s.max_font);
         assert!(!s.emu_minimized);
+        assert_eq!(s.camera_mode, 1); // host webcam by default
     }
 }

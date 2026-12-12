@@ -422,11 +422,19 @@ mod imp {
     }
 
     fn describe(win: &WinInfo, image: &Option<String>) -> String {
-        format!(
-            "标题「{}」pid {} exe {}",
-            win.title,
-            win.pid,
-            image.as_deref().unwrap_or("读不到（权限）")
+        let l = crate::i18n::log_strings();
+        let exe = image
+            .as_deref()
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| l.exe_unreadable.clone());
+        crate::i18n::log_fill(
+            &crate::i18n::log_fill(
+                &crate::i18n::log_fill(&l.window_desc, "title", &win.title),
+                "pid",
+                &win.pid.to_string(),
+            ),
+            "exe",
+            &exe,
         )
     }
 
@@ -447,7 +455,7 @@ mod imp {
             if minimize && is_main_emu && !iconic {
                 unsafe { ShowWindow(win.hwnd, SW_MINIMIZE) };
                 report.minimized = true;
-                report.actions.push(format!("已最小化模拟器窗口：{desc}"));
+                report.actions.push(crate::i18n::log_fill(&crate::i18n::log_strings().emu_minimized_log, "desc", &desc));
                 continue;
             }
             if iconic {
@@ -469,12 +477,16 @@ mod imp {
                     );
                     let after = GetWindowLongPtrW(win.hwnd, GWL_EXSTYLE);
                     if after & WS_EX_TOPMOST != 0 {
-                        report.actions.push(format!(
-                            "警告：取消置顶后复查 topmost 仍为是：{desc}"
+                        report.actions.push(crate::i18n::log_fill(
+                            &crate::i18n::log_strings().topmost_still,
+                            "desc",
+                            &desc,
                         ));
                     } else {
-                        report.actions.push(format!(
-                            "已取消模拟器窗口置顶：{desc}（复查 topmost=否）"
+                        report.actions.push(crate::i18n::log_fill(
+                            &crate::i18n::log_strings().topmost_cleared,
+                            "desc",
+                            &desc,
                         ));
                     }
                 }
@@ -501,10 +513,29 @@ mod imp {
                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                         );
                     }
-                    report.actions.push(format!(
-                        "已把模拟器窗口移回屏幕内：{desc} 从 ({},{}) 移到 ({x},{y})",
-                        rect.left, rect.top
-                    ));
+                    report.actions.push(
+                        crate::i18n::log_fill(
+                            &crate::i18n::log_fill(
+                                &crate::i18n::log_fill(
+                                    &crate::i18n::log_fill(
+                                        &crate::i18n::log_fill(
+                                            &crate::i18n::log_strings().window_moved,
+                                            "desc",
+                                            &desc,
+                                        ),
+                                        "x1",
+                                        &rect.left.to_string(),
+                                    ),
+                                    "y1",
+                                    &rect.top.to_string(),
+                                ),
+                                "x2",
+                                &x.to_string(),
+                            ),
+                            "y2",
+                            &y.to_string(),
+                        ),
+                    );
                 }
             }
         }
