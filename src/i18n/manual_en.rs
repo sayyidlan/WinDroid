@@ -1,0 +1,104 @@
+//! Manual (English) — detailed, matching current features.
+
+pub static MANUAL: &[(&str, &str)] = &[
+    (
+        "1. WinDroid in 30 seconds",
+        "WinDroid is an Android subsystem for Windows: a full Android 14 runs in the emulator, with Play Store built in and root available. \
+         Apps live and open inside WinDroid only — no pile of shortcuts on your Windows desktop and Start menu, unlike old-school emulators.\n\n\
+         You only do three things: 1) prepare the runtime package once (download or place it manually, see section 2); \
+         2) press Start Android and wait for the status to turn ready; 3) click an app to open it, or drop an APK to install. \
+         Closing the WinDroid window stops the emulator and cleans up every related process — nothing left running, no manual killing.",
+    ),
+    (
+        "2. Install and first launch",
+        "WinDroid itself is a single WinDroid.exe (a few MB). The real workhorse is the runtime package (about 2.5 GB: emulator + Android 14 system image). Prepare it one of two ways:\n\n\
+         Option A (recommended): on first launch, pick your language, then press Download runtime on the Android runtime step. \
+         The download is resumable — close it mid-way and it continues where it stopped. When done it verifies integrity, unpacks and expands the system image by itself.\n\n\
+         Option B: put runtime.zip, or an unpacked runtime folder, next to WinDroid.exe and press Check again. \
+         Coming from the old WinDroid? Nothing to prepare: the old runtime and Android data are found and reused automatically, installed apps carry over.\n\n\
+         First setup takes a few minutes (unpacking + expanding a 3 GB system image). That is a one-time cost; later boots take under a minute.",
+    ),
+    (
+        "3. Everyday use",
+        "Start: press Start Android, or just click any app (Android boots first, then the app opens). Once the status says Runtime ready, \
+         the Apps page lists everything — including system apps (Chrome, Play Store, Settings) with real names and real icons. \
+         The first tile is the default launcher, Lawnchair (open source); click it for the Android home screen.\n\n\
+         Install apps: drop an APK file anywhere on the WinDroid window, or use Choose APK file on the Install APK page. \
+         Android boots automatically if needed, and the app list refreshes after installing.\n\n\
+         Stop: press Stop, or close the WinDroid window. Emulator, QEMU and adb processes are all cleaned up.\n\n\
+         Search: the search box on the Apps page filters by name or package.",
+    ),
+    (
+        "4. The runtime package: download, verify, repair",
+        "Why the download takes a while: the package is about 2.5 GB from GitHub. The UI shows percent and speed. \
+         If the network drops, the partial download is kept and the next attempt resumes instead of restarting.\n\n\
+         Verification: after downloading, WinDroid checks every part against the official size and SHA-256. \
+         A part that fails is never unpacked — you are asked to download again. After unpacking it also checks the system image expanded completely before calling the runtime ready. No half-installed boot errors.\n\n\
+         Custom URL: Settings → Runtime & environment → Runtime download URL. Empty means the official GitHub Release; a direct runtime.zip link works too.\n\n\
+         Repair: if the runtime is damaged or setup was interrupted, the next launch detects it and offers re-download / re-check instead of crash-looping. Manual repair: delete the runtime folder next to the exe and download again.",
+    ),
+    (
+        "5. Settings guide",
+        "Settings has four groups; the search box at the top finds options by keyword:\n\n\
+         Runtime & environment: runtime status and location, check again, download runtime, download URL; Start emulator minimized keeps the Android window tucked away until you click an app.\n\n\
+         Performance & resources: GPU rendering (host is fastest; black picture → swangle/software), memory, CPU cores. Changes apply after restarting Android. 4 GB memory is a good start; give 8 GB if your PC has plenty.\n\n\
+         Display: resolution (density scales automatically, text stays readable), maximum font, theme (Warm Sun / Deep Night / Auto), interface language, run setup again.\n\n\
+         Lab: experimental features like Magisk one-click root and shared folder, arriving in later versions.",
+    ),
+    (
+        "6. Themes and languages",
+        "Two themes only: Warm Sun (light) and Deep Night (dark). By default they switch with your clock (07:00–19:00 Warm Sun, otherwise Deep Night); \
+         turn auto off in Settings → Display to choose manually.\n\n\
+         15 interface languages: English, 中文， Deutsch, Español, Français, Português, Русский, Italiano, ئۇيغۇرچە, বাংলা, हिन्दी, \
+         Bahasa Melayu, Қазақша, قازاقشا, العربية. Pick one in setup step 1, or change anytime in Settings → Display → Language; it applies immediately. \
+         Arabic, Uyghur and Kazakh (Arabic script) are right-to-left: the whole layout mirrors — sidebar on the right, text right-aligned.",
+    ),
+    (
+        "7. Picture and performance",
+        "Smoothness depends on GPU rendering using host (your real graphics card). If the log's actual-renderer line names your GPU (e.g. RTX 4060), you are good; \
+         SwiftShader/lavapipe means CPU software rendering and it will feel laggy — WinDroid retries other backends automatically, and you can also switch GPU rendering manually in Settings.\n\n\
+         Higher resolution costs more GPU. 1080×1920 is the default; 720×1280 still looks sharp and runs smoother on weaker PCs. \
+         Text too small? Turn on Maximum font — Android font size goes to maximum on every boot.\n\n\
+         Slow boots: check hardware acceleration. Intel VT-x / AMD SVM must be on in BIOS, and Windows Hypervisor Platform enabled in Windows Features (restart after changing). Without acceleration it still runs, just several times slower.",
+    ),
+    (
+        "8. Troubleshooting: apps that won't install",
+        "The log names the failure reason; match it here:\n\n\
+         INSTALL_FAILED_NO_MATCHING_ABIS: the app ships ARM libraries only. The image includes ARM translation, so 64-bit ARM apps usually install; pure 32-bit ARM apps cannot — find a 64-bit build.\n\n\
+         INSTALL_FAILED_UPDATE_INCOMPATIBLE / signature mismatch: uninstall the old version inside Android first.\n\n\
+         INSTALL_FAILED_VERSION_DOWNGRADE: a newer version is installed; uninstall before downgrading.\n\n\
+         INSTALL_FAILED_INSUFFICIENT_STORAGE: Android is out of space — remove apps or free disk space.\n\n\
+         INSTALL_PARSE_FAILED_NO_CERTIFICATES / INVALID_APK: the APK is damaged or incomplete — get a fresh copy.\n\n\
+         Installs fine but crashes on launch: usually a 32-bit ARM app (old WeChat builds) that cannot load 32-bit libraries on the 64-bit image — install the 64-bit APK. \
+         A few apps detect emulators and refuse to run anywhere; that is a limitation, not a bug.",
+    ),
+    (
+        "9. Troubleshooting: boot and connection",
+        "Stuck on Starting: first boot expands the image and initializes data, a few minutes is normal. Over ten minutes, open the log, read the last lines, and send them to the author.\n\n\
+         adb shows offline / unauthorized: usually stale authorization state from an old snapshot. WinDroid prepares authorization before boot, so the Allow USB debugging dialog never appears in the emulator — do not go looking for it. \
+         Persistent offline: stop the runtime and start again; last resort, delete %APPDATA%\\windroid\\avd for fresh Android data (apps need reinstalling).\n\n\
+         Emulator already running / same AVD: an old process did not exit. Close WinDroid, wait a few seconds, reopen; or end emulator.exe, qemu-system-x86_64.exe and adb.exe in Task Manager. Never run the old WinDroid at the same time — both share one Android data set and will fight.\n\n\
+         Window off-screen or always on top: WinDroid pulls the emulator window back on-screen and clears topmost automatically. To keep it hidden at boot, enable Start emulator minimized in Settings.",
+    ),
+    (
+        "10. Troubleshooting: picture, sound, camera",
+        "Black or garbled picture: Settings → Performance & resources → GPU rendering, try swangle then software, restart Android. Very old GPU drivers cause this too — update from the vendor site.\n\n\
+         No sound: check the Windows output device is not muted and Android media volume is not zero. Audio works both ways (speaker + microphone); if an app records silence, check its microphone permission inside Android.\n\n\
+         Camera: a virtual scene camera by default — apps open it and see a test pattern. Real webcam passthrough arrives with Lab features.\n\n\
+         Contacts process error (android.process.acore keeps stopping): WinDroid detects and repairs this automatically after boot; no manual data clearing needed.",
+    ),
+    (
+        "11. Data and folders",
+        "Android data (installed apps, accounts, files) lives in %APPDATA%\\windroid\\avd, settings in rust-settings.json beside it, \
+         and the raw emulator log in %APPDATA%\\windroid\\rust-emulator.log. The runtime sits in the runtime folder next to WinDroid.exe.\n\n\
+         Backup: copy the avd folder and you have backed up all Android data. Moving PCs: copy WinDroid.exe, the runtime folder and the avd folder together.\n\n\
+         Uninstall: delete WinDroid.exe and the runtime folder; delete %APPDATA%\\windroid to remove Android data too. No registry leftovers, no background service.",
+    ),
+    (
+        "12. Getting help",
+        "Logs make reports useful: open Log at the bottom right and screenshot it, or send %APPDATA%\\windroid\\rust-emulator.log. \
+         Say three things: what you clicked, what you saw, what you expected.\n\n\
+         Channels: the website windroid.us.ci, GitHub Issues on sayyidlan/WinDroid, and the Discord community (link in the website footer). \
+         WinDroid is open source, free and ad-free, maintained in the author's spare time — replies may take a while.",
+    ),
+];
