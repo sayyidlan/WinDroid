@@ -1,5 +1,5 @@
 # DroidNest one-line installer
-# Usage (PowerShell):  irm https://windroid.us.ci/install.ps1 | iex
+# Usage (PowerShell):  irm https://droidnest.us.ci/install.ps1 | iex
 # Downloads the latest DroidNest release from GitHub, verifies SHA-256
 # against the digests published by GitHub, installs to
 # %USERPROFILE%\DroidNest, creates a desktop shortcut and launches it.

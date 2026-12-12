@@ -11,7 +11,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow?style=flat-square" alt="License: MIT"></a>
   </p>
   <p>
-    <a href="https://windroid.us.ci/">Website</a> ·
+    <a href="https://droidnest.us.ci/">Website</a> ·
     <a href="https://github.com/sayyidlan/WinDroid/releases">Download</a> ·
     <a href="https://discord.gg/Qmt93kEBf">Discord</a>
   </p>
@@ -34,7 +34,7 @@ Get it from [GitHub Releases](https://github.com/sayyidlan/WinDroid/releases)
 - macOS: build from source for now (see Build; signing/notarization
   pending, `docs-macos-build.md`)
 
-Website: https://windroid.us.ci/ · Community: https://discord.gg/Qmt93kEBf
+Website: https://droidnest.us.ci/ · Community: https://discord.gg/Qmt93kEBf
 
 ## Install
 
@@ -43,7 +43,7 @@ Website: https://windroid.us.ci/ · Community: https://discord.gg/Qmt93kEBf
 **One-line install** — paste into PowerShell:
 
 ```powershell
-irm https://windroid.us.ci/install.ps1 | iex
+irm https://droidnest.us.ci/install.ps1 | iex
 ```
 
 Manual: uninstall ApkStart first (it conflicts), put `runtime.zip`
