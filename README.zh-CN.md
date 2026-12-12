@@ -4,7 +4,7 @@
   <p><strong>带 Play 商店和 root 的安卓</strong><br>Windows / Linux / macOS — 像 WSA，但有 Play 商店和 root。</p>
   <p>
     <a href="https://droidnest.us.ci/">官网</a> ·
-    <a href="https://github.com/sayyidlan/WinDroid/releases">下载</a> ·
+    <a href="https://github.com/sayyidlan/DroidNest/releases">下载</a> ·
     <a href="https://discord.gg/Qmt93kEBf">Discord</a>
   </p>
 </div>
@@ -17,7 +17,7 @@ Rust 原生编写，没有 Electron。启动快，占用小。单个可执行文
 
 ## 下载（v1.0.0）
 
-[GitHub Releases](https://github.com/sayyidlan/WinDroid/releases)：
+[GitHub Releases](https://github.com/sayyidlan/DroidNest/releases)：
 
 - Windows：`DroidNest.exe` + `runtime.zip`（约 1.36 GB 安卓运行时）
 - Linux x86_64：`DroidNest-v1.0.0-linux-x86_64.tar.gz`
