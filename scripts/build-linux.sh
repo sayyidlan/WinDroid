@@ -21,7 +21,7 @@ mkdir -p "$STAGE"
 cp "$BIN" "$STAGE/DroidNest"
 chmod +x "$STAGE/DroidNest"
 cp README.md LICENSE "$STAGE/"
-cp assets/logo.png "$STAGE/"
+if [ -f assets/logo.png ]; then cp assets/logo.png "$STAGE/"; else python3 -c "import base64,gzip,sys; open(sys.argv[1],'wb').write(gzip.decompress(base64.b64decode(open('src/assets_data/logo.b64').read())))" "$STAGE/logo.png"; fi
 cp packaging/linux/droidnest.desktop "$STAGE/"
 cp packaging/linux/install.sh "$STAGE/"
 chmod +x "$STAGE/install.sh"

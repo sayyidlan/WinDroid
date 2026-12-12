@@ -31,7 +31,7 @@ fi
 
 VERSION="${VERSION:-$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)}"
 [ -n "$VERSION" ] || { echo "error: could not parse version from Cargo.toml" >&2; exit 1; }
-BUNDLE_ID="${BUNDLE_ID:-io.github.sayyidlan.windroid}"
+BUNDLE_ID="${BUNDLE_ID:-io.github.sayyidlan.droidnest}"
 DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
 ARCHS="${ARCHS:-aarch64 x86_64}"
 OUT="$ROOT/dist/macos"
@@ -42,16 +42,21 @@ mkdir -p "$OUT"
 # We do not upscale to a fake 1024px icon_512x512@2x; supply a 1024px
 # source later if a sharper Retina icon is wanted.
 ICON_ICNS=""
-if [ -f assets/logo.png ]; then
+LOGO_PNG="assets/logo.png"
+if [ ! -f "$LOGO_PNG" ] && [ -f src/assets_data/logo.b64 ]; then
+  LOGO_PNG="$(mktemp -d)/logo.png"
+  python3 -c "import base64,gzip,sys; open(sys.argv[1],'wb').write(gzip.decompress(base64.b64decode(open('src/assets_data/logo.b64').read())))" "$LOGO_PNG"
+fi
+if [ -f "$LOGO_PNG" ]; then
   ICONSET="$(mktemp -d)/AppIcon.iconset"
   mkdir -p "$ICONSET"
   for size in 16 32 64 128 256 512; do
-    sips -z "$size" "$size" assets/logo.png \
+    sips -z "$size" "$size" "$LOGO_PNG" \
       --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
   done
   for size in 16 32 128 256; do
     double=$((size * 2))
-    sips -z "$double" "$double" assets/logo.png \
+    sips -z "$double" "$double" "$LOGO_PNG" \
       --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
   done
   ICON_ICNS="$OUT/AppIcon.icns"

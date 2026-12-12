@@ -18,6 +18,7 @@
 //! embedding is TODO (see README).
 
 mod adb;
+mod assets_b64;
 mod applog;
 mod download;
 mod apkicon;
@@ -578,7 +579,7 @@ impl App {
 
     fn push_log(&mut self, line: String) {
         // Persist every line: diagnostics must survive closing
-        // the app (%APPDATA%\windroid\windroid.log).
+        // the app (%APPDATA%\DroidNest\droidnest.log).
         crate::applog::append(&line);
         self.log.push(line);
         if self.log.len() > 300 {
@@ -4334,17 +4335,17 @@ fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
         "noto-sc".to_string(),
-        egui::FontData::from_static(include_bytes!("../assets/font.ttf")).into(),
+        egui::FontData::from_static(assets_b64::font()).into(),
     );
     // Script subsets (Noto, OFL): Arabic (incl. Uyghur/Kazakh
     // letters + presentation forms), Bengali, Devanagari, and
     // Latin/Cyrillic (Kazakh Cyrillic extras). Without these the
     // new languages render as tofu boxes.
     for (name, bytes) in [
-        ("noto-arabic", &include_bytes!("../assets/font-arabic.ttf")[..]),
-        ("noto-bengali", &include_bytes!("../assets/font-bengali.ttf")[..]),
-        ("noto-devanagari", &include_bytes!("../assets/font-devanagari.ttf")[..]),
-        ("noto-sans", &include_bytes!("../assets/font-sans.ttf")[..]),
+        ("noto-arabic", assets_b64::font_arabic()),
+        ("noto-bengali", assets_b64::font_bengali()),
+        ("noto-devanagari", assets_b64::font_devanagari()),
+        ("noto-sans", assets_b64::font_sans()),
     ] {
         fonts.font_data.insert(
             name.to_string(),
@@ -4353,11 +4354,11 @@ fn install_fonts(ctx: &egui::Context) {
     }
     fonts.font_data.insert(
         "serif-latin".to_string(),
-        egui::FontData::from_static(include_bytes!("../assets/serif-latin.ttf")).into(),
+        egui::FontData::from_static(assets_b64::serif_latin()).into(),
     );
     fonts.font_data.insert(
         "serif-sc".to_string(),
-        egui::FontData::from_static(include_bytes!("../assets/serif-sc.ttf")).into(),
+        egui::FontData::from_static(assets_b64::serif_sc()).into(),
     );
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
         let bundled = fonts.families.get(&family).cloned().unwrap_or_default();
@@ -4484,18 +4485,18 @@ fn apply_visuals(ctx: &egui::Context, kind: ThemeKind) {
 }
 
 fn load_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let img = image::load_from_memory(include_bytes!("../assets/logo.png")).ok()?;
+    let img = image::load_from_memory(assets_b64::logo_png()).ok()?;
     let rgba = img.to_rgba8();
     let size = [rgba.width() as usize, rgba.height() as usize];
     let color = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-    Some(ctx.load_texture("windroid-logo", color, egui::TextureOptions::LINEAR))
+    Some(ctx.load_texture("droidnest-logo", color, egui::TextureOptions::LINEAR))
 }
 
 /// Window/taskbar/Alt-Tab icon: the W logo, not eframe's default "e".
 /// Without this, Windows shows eframe's built-in icon on the taskbar
 /// button and title bar even though the exe resource icon is correct.
 fn window_icon() -> Option<Arc<egui::IconData>> {
-    let img = image::load_from_memory(include_bytes!("../assets/logo.png")).ok()?;
+    let img = image::load_from_memory(assets_b64::logo_png()).ok()?;
     let rgba = image::imageops::resize(
         &img.to_rgba8(),
         256,
