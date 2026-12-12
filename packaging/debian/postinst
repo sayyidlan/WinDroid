@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+
+# Refresh desktop/icon caches when the tools are present.
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+fi
+
+echo "DroidNest installed. Android needs KVM: check ls -l /dev/kvm"
+echo "(usually: sudo usermod -aG kvm \$USER, then log in again)."
+
+exit 0

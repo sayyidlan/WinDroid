@@ -1,0 +1,18 @@
+Package: droidnest
+Version: 1.0.0
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: Sayyid (sayyidlan) <sayyidmuse@outlook.com>
+Homepage: https://droidnest.us.ci/
+Depends: libc6, libgcc-s1, libssl3 | libssl3t64, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6
+Description: Android with Play Store and root
+ DroidNest runs Android 14 with the Google Play Store and one-click
+ Magisk root on Windows, Linux and macOS — like WSA, but with Play
+ Store and root. Written in Rust, no Electron.
+ .
+ On first launch the app downloads Google's official emulator,
+ platform-tools and Android 14 Play system image (~1.9 GB, resumable,
+ size-verified) into ~/.config/droidnest/runtime. Running Android
+ needs read/write access to /dev/kvm (usually:
+ sudo usermod -aG kvm $USER, then log in again).

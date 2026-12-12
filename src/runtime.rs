@@ -5,7 +5,8 @@
 //! <runtime>\emulator\emulator.exe
 //! <runtime>\platform-tools\adb.exe
 //! <runtime>\system-images\android-34\google_apis_playstore\x86_64\system.img
-//! %APPDATA%\windroid\avd\windroid.avd\...   (Android data, shared)
+//! %APPDATA%\DroidNest\avd\droidnest.avd\...   (Android data;
+//! legacy windroid.avd is migrated in place on first boot)
 //! ```
 
 use crate::i18n::{log_fill, log_strings};
@@ -15,7 +16,11 @@ use crate::settings::{self, Settings};
 use crate::userdata;
 use std::path::{Path, PathBuf};
 
-pub const AVD_NAME: &str = "windroid";
+pub const AVD_NAME: &str = "droidnest";
+/// Pre-rename AVD name. The emulator window title shows the AVD
+/// name ("Android Emulator - windroid:5554"), so the rename has
+/// to reach the AVD itself, with userdata migrated, not wiped.
+pub const LEGACY_AVD_NAME: &str = "windroid";
 pub const EMULATOR_PORT: u16 = 5554;
 /// Dedicated adb server port so we never fight a user's own adb server.
 pub const ADB_SERVER_PORT: u16 = 5044;
@@ -138,9 +143,9 @@ pub fn find_image(sys_root: &Path) -> Option<ImageChoice> {
 /// 1. Same folder as this exe (`runtime\`, `resources\runtime\`) — the
 ///    standalone layout, no Electron install needed.
 /// 2. `runtime.dir` from the Electron settings.json (existing install).
-/// 3. Sibling `WinDroid*` folders next to the exe's folder (light build
+/// 3. Sibling `DroidNest*`/`WinDroid*` folders next to the exe's folder (light build
 ///    sitting beside the full build), newest first.
-/// 4. `%APPDATA%\windroid\runtime`.
+/// 4. `%APPDATA%\DroidNest\runtime`.
 pub fn discover() -> Option<Runtime> {
     let (electron_dir, electron_avd) = settings::electron_runtime_dirs();
     let exe_dir = procutil::exe_dir();
@@ -160,7 +165,7 @@ pub fn discover() -> Option<Runtime> {
         if let Ok(entries) = std::fs::read_dir(parent) {
             for e in entries.flatten() {
                 let name = e.file_name().to_string_lossy().to_lowercase();
-                if e.path().is_dir() && name.starts_with("windroid") {
+                if e.path().is_dir() && name.starts_with("droidnest") || name.starts_with("windroid") {
                     let mtime = e
                         .metadata()
                         .and_then(|m| m.modified())
@@ -182,7 +187,7 @@ pub fn discover() -> Option<Runtime> {
             continue;
         }
         // System images: runtime's own first, then the data dir's copy
-        // (older installs kept images under %APPDATA%\windroid).
+        // (older installs kept images under %APPDATA%\DroidNest).
         let (sys_img_root, image) =
             match find_image(&root.join("system-images")) {
                 Some(img) => (root.join("system-images"), img),
@@ -209,7 +214,7 @@ pub fn discover() -> Option<Runtime> {
 }
 
 /// A `runtime.zip` sitting in the same folder as the exe, if present.
-/// The standalone distribution is just WinDroid.exe + runtime.zip in
+/// The standalone distribution is just DroidNest.exe + runtime.zip in
 /// one folder; first launch unpacks it to `runtime\` next to the exe.
 pub fn same_folder_zip() -> Option<PathBuf> {
     let dir = procutil::exe_dir();
@@ -522,7 +527,7 @@ fn expand_one(src: &Path, dst: &Path) -> Result<(), String> {
 /// yet expanded. Checked before discover() so the same-folder layout
 /// wins over any Electron install.
 /// Identity of a runtime.zip: exact size + mtime. Recorded in
-/// `runtime\.windroid-zip` after unpacking so a NEW package placed
+/// `runtime\.droidnest-zip` (legacy `.windroid-zip` still read) after unpacking so a NEW package placed
 /// next to the exe is recognized and deployed over an existing
 /// runtime folder, while the same zip never re-deploys in a loop.
 fn zip_identity(zip: &Path) -> Option<String> {
@@ -537,7 +542,9 @@ fn zip_identity(zip: &Path) -> Option<String> {
 }
 
 fn zip_already_deployed(zip: &Path, dest: &Path) -> bool {
-    match (zip_identity(zip), std::fs::read_to_string(dest.join(".windroid-zip"))) {
+    let saved = std::fs::read_to_string(dest.join(".droidnest-zip"))
+        .or_else(|_| std::fs::read_to_string(dest.join(".windroid-zip")));
+    match (zip_identity(zip), saved) {
         (Some(id), Ok(saved)) => saved.trim() == id,
         _ => false,
     }
@@ -570,7 +577,8 @@ pub fn deploy_same_folder(log: &dyn Fn(String)) -> Result<Runtime, String> {
             ));
             unpack_runtime_zip(&zip, &dest, log)?;
             if let Some(id) = zip_identity(&zip) {
-                let _ = std::fs::write(dest.join(".windroid-zip"), id);
+                let _ = std::fs::write(dest.join(".droidnest-zip"), id);
+                let _ = std::fs::remove_file(dest.join(".windroid-zip"));
             }
         }
     }
@@ -698,9 +706,85 @@ pub struct AvdPrepared {
     pub has_snapshot: bool,
 }
 
-/// Write windroid.ini + config.ini (same essentials as the Electron build)
+
+/// True when a legacy `windroid.avd` still needs migrating
+/// (and the new AVD has no userdata of its own yet).
+pub fn legacy_avd_pending(avd_home: &Path) -> bool {
+    let old = avd_home.join(format!("{LEGACY_AVD_NAME}.avd"));
+    if !old.is_dir() {
+        return false;
+    }
+    let new_userdata = avd_home
+        .join(format!("{AVD_NAME}.avd"))
+        .join("userdata-qemu.img");
+    new_userdata.metadata().map(|m| m.len()).unwrap_or(0) == 0
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for e in std::fs::read_dir(src)? {
+        let e = e?;
+        let to = dst.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_dir_recursive(&e.path(), &to)?;
+        } else {
+            std::fs::copy(e.path(), &to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Migrate `windroid.avd` -> `droidnest.avd` in place, preserving
+/// userdata/settings. Rename first (same folder, instant); copy
+/// as fallback and only drop the old folder after the copy has a
+/// userdata image. A placeholder new AVD (no userdata) is moved
+/// aside, never merged into. Returns true when migrated.
+pub fn migrate_legacy_avd(avd_home: &Path) -> bool {
+    if !legacy_avd_pending(avd_home) {
+        return false;
+    }
+    let old = avd_home.join(format!("{LEGACY_AVD_NAME}.avd"));
+    let new = avd_home.join(format!("{AVD_NAME}.avd"));
+    if new.exists() {
+        let aside = avd_home.join(format!(
+            "{AVD_NAME}.avd.pre-migration-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0)
+        ));
+        if std::fs::rename(&new, &aside).is_err() {
+            crate::applog::append("avd migration: placeholder droidnest.avd could not be moved aside; keeping legacy AVD");
+            return false;
+        }
+    }
+    let moved = std::fs::rename(&old, &new).is_ok() || {
+        copy_dir_recursive(&old, &new).is_ok()
+            && new.join("userdata-qemu.img").is_file()
+            && std::fs::remove_dir_all(&old).is_ok()
+    };
+    if !moved {
+        crate::applog::append("avd migration: windroid.avd -> droidnest.avd failed; userdata left in legacy folder");
+        return false;
+    }
+    // Snapshot folder is named after the AVD; rename it too. The
+    // fingerprint (which now includes the AVD name) will still
+    // invalidate it once, so first boot after rename is cold —
+    // userdata is untouched either way.
+    let snap_old = new.join("snapshots").join(LEGACY_AVD_NAME);
+    let snap_new = new.join("snapshots").join(AVD_NAME);
+    if snap_old.is_dir() && !snap_new.exists() {
+        let _ = std::fs::rename(&snap_old, &snap_new);
+    }
+    let _ = std::fs::remove_file(avd_home.join(format!("{LEGACY_AVD_NAME}.ini")));
+    crate::applog::append("avd migration: windroid -> droidnest (userdata preserved, first boot cold)");
+    true
+}
+
+/// Write droidnest.ini + config.ini (same essentials as the Electron build)
 /// and make sure the userdata partition is a real ext4.
 pub fn ensure_avd(rt: &Runtime, s: &Settings, gpu: &str) -> Result<AvdPrepared, String> {
+    migrate_legacy_avd(&rt.avd_home);
     let avd_dir = rt.avd_dir();
     std::fs::create_dir_all(&avd_dir).map_err(|e| log_fill(&log_fill(&log_strings().err_create, "what", &avd_dir.display().to_string()), "error", &e.to_string()))?;
     clear_locks(&avd_dir);
@@ -754,7 +838,8 @@ pub fn ensure_avd(rt: &Runtime, s: &Settings, gpu: &str) -> Result<AvdPrepared, 
         "off".to_string()
     };
     let fingerprint = format!(
-        "{}|{}x{}@{}|gpu:{}|mem:{}|cores:{}|data:{}|adbkey:{}|magisk:{}|mic:{}|audio:{}|cam:{}|vulkan:{}",
+        "avd:{}|{}|{}x{}@{}|gpu:{}|mem:{}|cores:{}|data:{}|adbkey:{}|magisk:{}|mic:{}|audio:{}|cam:{}|vulkan:{}",
+        AVD_NAME,
         image_identity(&want_img),
         w,
         h,
@@ -1107,13 +1192,41 @@ mod tests {
     #[test]
     fn identity_ignores_drive_and_folder() {
         assert_eq!(
-            image_identity(r"D:\WinDroid\resources\runtime\system-images\android-34\google_apis_playstore\x86_64/"),
+            image_identity(r"D:\DroidNest\resources\runtime\system-images\android-34\google_apis_playstore\x86_64/"),
             "android-34/google_apis_playstore/x86_64"
         );
         assert_eq!(
             image_identity("system-images/android-34/google_apis/x86_64/"),
             "android-34/google_apis/x86_64"
         );
+    }
+
+
+    #[test]
+    fn legacy_avd_migration_preserves_userdata() {
+        let home = std::env::temp_dir().join("droidnest-avd-migrate-test");
+        let _ = std::fs::remove_dir_all(&home);
+        let old = home.join("windroid.avd");
+        std::fs::create_dir_all(old.join("snapshots").join("windroid")).unwrap();
+        std::fs::write(old.join("userdata-qemu.img"), b"userdata").unwrap();
+        std::fs::write(old.join("config.ini"), "AvdId=windroid\n").unwrap();
+        std::fs::write(home.join("windroid.ini"), "path=x\n").unwrap();
+        // Placeholder new AVD (no userdata) must not block migration.
+        std::fs::create_dir_all(home.join("droidnest.avd")).unwrap();
+        assert!(legacy_avd_pending(&home));
+        assert!(migrate_legacy_avd(&home));
+        assert!(!old.exists());
+        assert!(!home.join("windroid.ini").exists());
+        let new = home.join("droidnest.avd");
+        assert_eq!(std::fs::read(new.join("userdata-qemu.img")).unwrap(), b"userdata");
+        assert!(new.join("snapshots").join("droidnest").is_dir());
+        assert!(!legacy_avd_pending(&home));
+        // Second run is a no-op; new userdata wins over a stray legacy.
+        std::fs::create_dir_all(home.join("windroid.avd")).unwrap();
+        std::fs::write(home.join("windroid.avd").join("userdata-qemu.img"), b"stray").unwrap();
+        assert!(!migrate_legacy_avd(&home));
+        assert_eq!(std::fs::read(new.join("userdata-qemu.img")).unwrap(), b"userdata");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -1448,6 +1561,22 @@ pub fn accel_check(rt: &Runtime) -> String {
     }
 }
 
+/// Where a downloaded runtime goes: next to the exe when that
+/// folder is writable (standalone layout), otherwise the per-user
+/// data dir — a system install (e.g. the .deb's /usr/bin) is
+/// root-owned, and discover() already checks `data_dir()/runtime`.
+fn runtime_base_dir() -> PathBuf {
+    let exe_dir = procutil::exe_dir();
+    let probe = exe_dir.join(".droidnest-write-test");
+    match std::fs::write(&probe, b"") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+            exe_dir
+        }
+        Err(_) => settings::data_dir(),
+    }
+}
+
 /// Linux/macOS first-launch deploy from Google's official
 /// components (see download::fetch_google_components): emulator,
 /// platform-tools and the Android 14 Play system image for the
@@ -1458,9 +1587,14 @@ pub fn download_google_and_deploy(
     progress: &dyn Fn(crate::download::Progress),
     log: &dyn Fn(String),
 ) -> Result<Runtime, String> {
-    let exe_dir = procutil::exe_dir();
-    let dest = exe_dir.join("runtime");
-    let dl_dir = exe_dir.join(".windroid-download");
+    let base_dir = runtime_base_dir();
+    let dest = base_dir.join("runtime");
+    let dl_dir = base_dir.join(".droidnest-download");
+    // Resume a pre-rename partial download instead of restarting it.
+    let legacy_dl = base_dir.join(".windroid-download");
+    if !dl_dir.exists() && legacy_dl.is_dir() {
+        let _ = std::fs::rename(&legacy_dl, &dl_dir);
+    }
     std::fs::create_dir_all(&dl_dir).map_err(|e| e.to_string())?;
     let components = crate::download::fetch_google_components()?;
     let total_size: u64 = components.iter().map(|c| c.size).sum();
@@ -1746,7 +1880,7 @@ mod verify_tests {
 
     #[test]
     fn camera_modes_and_missing_assets_fallback() {
-        let dir = std::env::temp_dir().join("windroid-camera-test");
+        let dir = std::env::temp_dir().join("droidnest-camera-test");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let rt = Runtime {
@@ -1801,7 +1935,7 @@ mod verify_tests {
 
     #[test]
     fn ext4_magic_check() {
-        let dir = std::env::temp_dir().join("windroid-ext4-test");
+        let dir = std::env::temp_dir().join("droidnest-ext4-test");
         std::fs::create_dir_all(&dir).unwrap();
         let good = dir.join("good.img");
         let mut data = vec![0u8; 4096];
@@ -1828,7 +1962,7 @@ mod verify_tests {
     fn zst_expand_roundtrip() {
         // Compress a fake ext4 image with the zstd CLI if present;
         // otherwise just assert the decoder rejects garbage.
-        let dir = std::env::temp_dir().join("windroid-zst-test");
+        let dir = std::env::temp_dir().join("droidnest-zst-test");
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("system.img.zst");
         std::fs::write(&src, b"not zstd at all").unwrap();

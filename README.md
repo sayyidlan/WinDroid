@@ -31,7 +31,7 @@ Get it from [GitHub Releases](https://github.com/sayyidlan/WinDroid/releases)
 (tag `v1.0.0`):
 
 - Windows: [`DroidNest-win64.zip`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-win64.zip) + `runtime.zip` (~1.36 GB Android runtime)
-- Linux x86_64: [`DroidNest-v1.0.0-linux-x86_64.tar.gz`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-v1.0.0-linux-x86_64.tar.gz)
+- Linux x86_64: [`DroidNest_1.0.0_amd64.deb`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest_1.0.0_amd64.deb) (Debian/Ubuntu) or [`DroidNest-v1.0.0-linux-x86_64.tar.gz`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-v1.0.0-linux-x86_64.tar.gz) (any distro)
 - macOS (Apple Silicon + Intel): [`DroidNest-1.0.0-macos-universal.zip`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-1.0.0-macos-universal.zip)
   (universal `.app`; arm64/x86_64 packages also on the release page)
 
@@ -52,6 +52,14 @@ in the same folder as `DroidNest.exe` — or skip it and let the app
 download the runtime on first run — then run `DroidNest.exe`.
 
 ### Linux
+
+Debian/Ubuntu:
+
+```sh
+sudo apt install ./DroidNest_1.0.0_amd64.deb
+```
+
+Any distro (tarball):
 
 ```sh
 tar -xzf DroidNest-v1.0.0-linux-x86_64.tar.gz
@@ -423,6 +431,8 @@ Linux:
 ```sh
 scripts/build-linux.sh
 # -> dist/DroidNest-v1.0.0-linux-x86_64.tar.gz
+scripts/package-deb.sh
+# -> dist/DroidNest_1.0.0_amd64.deb
 ```
 
 macOS (on a Mac; see `docs-macos-build.md` for signing):

@@ -20,7 +20,7 @@ Rust 原生编写，没有 Electron。启动快，占用小。单个可执行文
 [GitHub Releases](https://github.com/sayyidlan/WinDroid/releases)：
 
 - Windows：[`DroidNest-win64.zip`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-win64.zip) + `runtime.zip`（约 1.36 GB 安卓运行时）
-- Linux x86_64：[`DroidNest-v1.0.0-linux-x86_64.tar.gz`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-v1.0.0-linux-x86_64.tar.gz)
+- Linux x86_64：[`DroidNest_1.0.0_amd64.deb`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest_1.0.0_amd64.deb)（Debian/Ubuntu）或 [`DroidNest-v1.0.0-linux-x86_64.tar.gz`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-v1.0.0-linux-x86_64.tar.gz)（任意发行版）
 - macOS（Apple Silicon + Intel）：[`DroidNest-1.0.0-macos-universal.zip`](https://github.com/sayyidlan/DroidNest/releases/download/v1.0.0/DroidNest-1.0.0-macos-universal.zip)（通用 .app）
 
 ## 安装
@@ -35,7 +35,8 @@ irm https://droidnest.us.ci/install.ps1 | iex
 `DroidNest.exe` 同一层 — 或者不放，应用首次运行会自动下载 —
 然后运行 `DroidNest.exe`。
 
-Linux：解压后 `./install.sh`（或直接 `./DroidNest`），需要
+Linux：Debian/Ubuntu 用 `sudo apt install ./DroidNest_1.0.0_amd64.deb`；
+其他发行版解压 tar.gz 后 `./install.sh`（或直接 `./DroidNest`），需要
 `/dev/kvm` 读写权限；首次运行自动下载 Google 官方模拟器 +
 Android 14 Play 镜像。
 
