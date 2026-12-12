@@ -13,7 +13,7 @@
 
 Run Android apps on your Windows desktop, with Google Play, GPU acceleration, and root access built in. Microsoft killed WSA. This is the replacement, and it does what WSA never did.
 
-**Current version: v1.0.0** — one single native app. No Electron, no webview, no Portable/Full variants: just `WinDroid.exe` (~8 MB) plus the Android runtime package. Tested on a real PC (RTX 4060, i5-12450H, 24 GB RAM).
+**Current version: v1.0.0** — one single native app. No Electron, no webview, no Portable/Full variants: `WinDroid.exe` in `WinDroid-rust-win64.zip` (~5 MB) plus `runtime.zip` (~1.36 GB). Tested on a real PC (RTX 4060, i5-12450H, 24 GB RAM).
 
 ## Community
 - [Discord](https://discord.gg/Qmt93kEBf) — chat, bug reports, feature requests
@@ -25,10 +25,10 @@ Run Android apps on your Windows desktop, with Google Play, GPU acceleration, an
 There is only one version now. No split parts to join, no installer variants.
 
 ### 1. Download WinDroid
-Download `WinDroid.exe` from the [Releases](https://github.com/sayyidlan/WinDroid/releases) page and put it in a folder of its own, e.g. `D:\WinDroid\`.
+Download `WinDroid-rust-win64.zip` (~5 MB) and `runtime.zip` (~1.36 GB) from the [Releases](https://github.com/sayyidlan/WinDroid/releases) page (tag `v1.0.0`). Unzip `WinDroid.exe` into a folder of its own, e.g. `D:\WinDroid\`.
 
 ### 2. Add the runtime (or let the app download it)
-WinDroid needs the Android runtime package (`runtime.zip`, ~1.46 GB, slim zstd build). Either:
+WinDroid needs the Android runtime package (`runtime.zip`, ~1.36 GB, slim zstd build). Either:
 - download `runtime.zip` yourself and drop it **in the same folder as `WinDroid.exe`** — it is detected, unpacked, and expanded automatically on first launch, or
 - just run WinDroid without it — if no runtime is found, the app offers to download it for you, with progress and integrity checks.
 
@@ -65,7 +65,7 @@ WinDroid is a single native Rust application (egui/eframe UI, no Electron, no we
 WinDroid started as a fork of ApkStart (RoutineMiku/apkstart, MIT); the v1.0.0 rewrite is native Rust. The original MIT license is kept in `LICENSE`.
 
 ## Roadmap
-- Per-app independent Windows windows
+- Per-app independent Windows windows — not in v1.0.0 yet; for now apps open inside the Android desktop window
 - More Lab experiments
 - Smaller runtime, faster first boot
 

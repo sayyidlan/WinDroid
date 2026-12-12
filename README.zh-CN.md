@@ -13,7 +13,7 @@
 
 在 Windows 桌面上运行安卓应用，自带 Google Play、GPU 加速和 root。微软把 WSA 砍了，这是它的替代品，而且做到了 WSA 从没做到的事。
 
-**当前版本：v1.0.0** —— 就一个原生应用。没有 Electron，没有网页套壳，没有便携版/完整版之分：只有一个 `WinDroid.exe`（约 8 MB）加安卓资源包。已在真机测试（RTX 4060、i5-12450H、24 GB 内存）。
+**当前版本：v1.0.0** —— 就一个原生应用。没有 Electron，没有网页套壳，没有便携版/完整版之分：`WinDroid-rust-win64.zip`（约 5 MB）里的 `WinDroid.exe` 加 `runtime.zip`（约 1.36 GB）。已在真机测试（RTX 4060、i5-12450H、24 GB 内存）。
 
 ## 社区
 - [Discord](https://discord.gg/Qmt93kEBf) — 聊天、报 bug、提需求
@@ -25,10 +25,10 @@
 现在就一个版本。不用合并拆分文件，没有安装包变体。
 
 ### 1. 下载 WinDroid
-从 [Releases](https://github.com/sayyidlan/WinDroid/releases) 页面下载 `WinDroid.exe`，放到一个单独的文件夹里，比如 `D:\WinDroid\`。
+从 [Releases](https://github.com/sayyidlan/WinDroid/releases) 页面（v1.0.0）下载 `WinDroid-rust-win64.zip`（约 5 MB）和 `runtime.zip`（约 1.36 GB），把 `WinDroid.exe` 解压到一个单独的文件夹里，比如 `D:\WinDroid\`。
 
 ### 2. 放资源包（或者让应用自己下载）
-WinDroid 需要安卓资源包（`runtime.zip`，约 1.46 GB，zstd 瘦身版）。二选一：
+WinDroid 需要安卓资源包（`runtime.zip`，约 1.36 GB，zstd 瘦身版）。二选一：
 - 自己下载 `runtime.zip`，放到 **`WinDroid.exe` 同一个文件夹** —— 首次启动自动检测、解压、展开；
 - 或者直接运行 WinDroid —— 没找到资源包时，应用会提示帮你下载，带进度和完整性校验。
 
@@ -65,7 +65,7 @@ WinDroid 是一个原生 Rust 应用（egui/eframe 界面，没有 Electron，�
 WinDroid 最初是 ApkStart（RoutineMiku/apkstart，MIT）的 fork；v1.0.0 是原生 Rust 重写。原始 MIT 许可证保留在 `LICENSE`。
 
 ## 路线图
-- 每个应用独立 Windows 窗口
+- 每个应用独立 Windows 窗口 —— v1.0.0 还没有，目前应用在安卓桌面窗口里打开
 - 更多实验室实验功能
 - 资源包更小、首次启动更快
 
