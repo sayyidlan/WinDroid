@@ -17,6 +17,19 @@ Website: https://windroid.us.ci/ · Community: https://discord.gg/Qmt93kEBf
 
 ## Install
 
+**One-line install** — paste into PowerShell:
+
+```powershell
+irm https://windroid.us.ci/install.ps1 | iex
+```
+
+It downloads the latest release (`WinDroid.exe` + `runtime.zip`) from
+GitHub, verifies SHA-256 against GitHub's published digests, installs
+to `%USERPROFILE%\WinDroid`, creates a desktop shortcut and launches
+WinDroid. Script source: [`install.ps1`](install.ps1).
+
+Manual install:
+
 1. **Uninstall ApkStart first.** WinDroid and ApkStart share the same
    runtime and file associations and conflict with each other.
 2. Unzip `WinDroid-rust-win64.zip` into a folder of its own,
