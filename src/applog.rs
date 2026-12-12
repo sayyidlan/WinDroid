@@ -39,7 +39,7 @@ fn append_to(path: &PathBuf, line: &str, max_bytes: u64) {
         .append(true)
         .open(path)
     {
-        let _ = writeln!(f, "[{}] {}", crate::winfix::local_clock(), line);
+        let _ = writeln!(f, "[{}] {}", crate::platform::local_clock(), line);
     }
 }
 

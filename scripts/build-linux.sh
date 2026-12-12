@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Build + package DroidNest for Linux x86_64.
+# Output: dist/DroidNest-v1.0.0-linux-x86_64.tar.gz
+# Runtime deps: glibc, OpenSSL 3, libGL/EGL, libX11/libwayland,
+# libxkbcommon + libxkbcommon-x11 (desktop), KVM (/dev/kvm) for the
+# Android emulator. The Android runtime itself is downloaded
+# in-app on first launch (Google official components).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+cargo test --target x86_64-unknown-linux-gnu
+cargo build --release --target x86_64-unknown-linux-gnu
+
+BIN=target/x86_64-unknown-linux-gnu/release/DroidNest
+"$BIN" --version
+"$BIN" --check-runtime || true
+
+STAGE=dist/DroidNest-linux-x86_64
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
+cp "$BIN" "$STAGE/DroidNest"
+chmod +x "$STAGE/DroidNest"
+cp README.md LICENSE "$STAGE/"
+cp assets/logo.png "$STAGE/"
+cp packaging/linux/droidnest.desktop "$STAGE/"
+cp packaging/linux/install.sh "$STAGE/"
+chmod +x "$STAGE/install.sh"
+tar -czf dist/DroidNest-v1.0.0-linux-x86_64.tar.gz -C dist DroidNest-linux-x86_64
+sha256sum dist/DroidNest-v1.0.0-linux-x86_64.tar.gz
+ls -lh dist/DroidNest-v1.0.0-linux-x86_64.tar.gz

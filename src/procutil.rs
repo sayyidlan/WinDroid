@@ -36,14 +36,40 @@ pub fn output_text(out: &Output) -> String {
     s.trim().to_string()
 }
 
-/// taskkill /PID <pid> /T /F — whole tree, no leftovers.
+/// Kill a whole process tree, no leftovers.
+/// Windows: taskkill /PID <pid> /T /F.
+/// Unix: SIGKILL the process group when the pid leads one, else
+/// SIGKILL the pid and its descendants (found via list_processes
+/// parent links are not available everywhere, so group + pid is
+/// the honest best; emulator/qemu are direct children we spawned
+/// or adopted leftovers with no other children that matter).
 pub fn kill_tree(pid: u32) {
     if pid == 0 || pid == std::process::id() {
         return;
     }
-    let mut cmd = hidden_command(Path::new("taskkill"));
-    cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
-    let _ = run_capture(&mut cmd);
+    #[cfg(windows)]
+    {
+        let mut cmd = hidden_command(Path::new("taskkill"));
+        cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
+        let _ = run_capture(&mut cmd);
+    }
+    #[cfg(unix)]
+    {
+        extern "C" {
+            fn kill(pid: i32, sig: i32) -> i32;
+            fn getpgid(pid: i32) -> i32;
+        }
+        const SIGKILL: i32 = 9;
+        unsafe {
+            // Negative pid = process group, only when this pid is
+            // its own group leader (never kill our own group).
+            let pgid = getpgid(pid as i32);
+            if pgid == pid as i32 && pgid != getpgid(0) {
+                kill(-(pid as i32), SIGKILL);
+            }
+            kill(pid as i32, SIGKILL);
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -55,7 +81,15 @@ pub struct ProcInfo {
 }
 
 fn norm(p: &str) -> String {
-    p.replace('/', "\\").to_lowercase()
+    // Unify separators so the same matcher works on every OS.
+    p.replace('\\', "/").to_lowercase()
+}
+
+/// Process image base name without directory or .exe suffix.
+fn base_name(name: &str) -> String {
+    let n = norm(name);
+    let base = n.rsplit('/').next().unwrap_or("").to_string();
+    base.strip_suffix(".exe").map(|s| s.to_string()).unwrap_or(base)
 }
 
 /// Is this process one of *our* VM processes?
@@ -69,28 +103,24 @@ pub fn is_own_vm_process(
     avd_name: &str,
     adb_exe: &Path,
 ) -> bool {
-    let name = proc.name.to_lowercase();
-    let is_vm = name == "adb.exe"
-        || name == "emulator.exe"
-        || (name.starts_with("qemu-system") && name.ends_with(".exe"));
+    let name = base_name(&proc.name);
+    let is_vm = name == "adb"
+        || name == "emulator"
+        || name.starts_with("qemu-system");
     if !is_vm {
         return false;
     }
     let exe_path = norm(&proc.path);
     let cmd = norm(&proc.cmd);
     let rt = norm(&runtime_dir.to_string_lossy());
+    let rt = rt.trim_end_matches('/').to_string();
     let avd = avd_name.to_lowercase();
-    if name == "adb.exe" {
+    if name == "adb" {
         let own_adb = norm(&adb_exe.to_string_lossy());
         return !own_adb.is_empty() && !exe_path.is_empty() && exe_path == own_adb;
     }
     if !rt.is_empty() && !exe_path.is_empty() {
-        let prefix = if rt.ends_with('\\') {
-            rt.clone()
-        } else {
-            format!("{rt}\\")
-        };
-        if exe_path == rt || exe_path.starts_with(&prefix) {
+        if exe_path == rt || exe_path.starts_with(&format!("{rt}/")) {
             return true;
         }
     }
@@ -107,9 +137,20 @@ pub fn is_own_vm_process(
     false
 }
 
-/// List processes via PowerShell CIM (same source the Electron build uses,
-/// because tasklist can't give us command lines).
+/// List candidate VM processes (adb / emulator / qemu) with exe
+/// paths and command lines.
+/// Windows: PowerShell CIM. Linux: /proc. macOS: `ps`.
 pub fn list_processes() -> Vec<ProcInfo> {
+    #[cfg(unix)]
+    {
+        return list_processes_unix();
+    }
+    #[cfg(windows)]
+    list_processes_windows()
+}
+
+#[cfg(windows)]
+fn list_processes_windows() -> Vec<ProcInfo> {
     let script = "$ProgressPreference='SilentlyContinue'; Get-CimInstance Win32_Process | \
         Where-Object { $_.Name -match '^(qemu-system.*|emulator|adb)\\.exe$' } | \
         Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress";
@@ -121,6 +162,81 @@ pub fn list_processes() -> Vec<ProcInfo> {
     parse_cim_processes(&String::from_utf8_lossy(&out.stdout))
 }
 
+
+#[cfg(unix)]
+fn list_processes_unix() -> Vec<ProcInfo> {
+    let mut out = Vec::new();
+    #[cfg(target_os = "linux")]
+    {
+        // /proc/<pid>/exe symlink + cmdline (NUL-separated).
+        if let Ok(entries) = std::fs::read_dir("/proc") {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let Ok(pid) = name.parse::<u32>() else { continue };
+                let base = e.path();
+                let exe = std::fs::read_link(base.join("exe"))
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let proc_name = base_name(&exe);
+                if !(proc_name == "adb"
+                    || proc_name == "emulator"
+                    || proc_name.starts_with("qemu-system"))
+                {
+                    continue;
+                }
+                let cmd = std::fs::read(base.join("cmdline"))
+                    .map(|b| {
+                        String::from_utf8_lossy(&b)
+                            .replace('\0', " ")
+                            .trim()
+                            .to_string()
+                    })
+                    .unwrap_or_default();
+                out.push(ProcInfo {
+                    pid,
+                    name: proc_name,
+                    path: exe,
+                    cmd,
+                });
+            }
+        }
+        return out;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        // macOS: ps gives pid + full command; exe path is the
+        // first token when absolute (emulator/qemu/adb all are
+        // when launched by path, which is how we launch them).
+        let mut cmd = hidden_command(Path::new("ps"));
+        cmd.args(["-axo", "pid=,command="]);
+        if let Ok(o) = run_capture(&mut cmd) {
+            for line in String::from_utf8_lossy(&o.stdout).lines() {
+                let line = line.trim();
+                let Some((pid_s, rest)) = line.split_once(char::is_whitespace) else {
+                    continue;
+                };
+                let Ok(pid) = pid_s.trim().parse::<u32>() else { continue };
+                let rest = rest.trim();
+                let exe = rest.split_whitespace().next().unwrap_or("").to_string();
+                let proc_name = base_name(&exe);
+                if proc_name == "adb"
+                    || proc_name == "emulator"
+                    || proc_name.starts_with("qemu-system")
+                {
+                    out.push(ProcInfo {
+                        pid,
+                        name: proc_name,
+                        path: exe,
+                        cmd: rest.to_string(),
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn parse_cim_processes(text: &str) -> Vec<ProcInfo> {
     let text = text.trim();
     if text.is_empty() {
@@ -260,6 +376,32 @@ mod tests {
             rt,
             "windroid",
             adb
+        ));
+    }
+
+    #[test]
+    fn own_vm_unix_names() {
+        let rt = Path::new("/home/u/WinDroid/runtime");
+        let adb = Path::new("/home/u/WinDroid/runtime/platform-tools/adb");
+        assert!(is_own_vm_process(
+            &proc("adb", "/home/u/WinDroid/runtime/platform-tools/adb", ""),
+            rt, "windroid", adb
+        ));
+        assert!(!is_own_vm_process(
+            &proc("adb", "/opt/android/platform-tools/adb", ""),
+            rt, "windroid", adb
+        ));
+        assert!(is_own_vm_process(
+            &proc("qemu-system-x86_64", "/home/u/WinDroid/runtime/emulator/qemu/linux-x86_64/qemu-system-x86_64", ""),
+            rt, "windroid", adb
+        ));
+        assert!(is_own_vm_process(
+            &proc("emulator", "", "emulator -avd windroid -port 5554"),
+            rt, "windroid", adb
+        ));
+        assert!(!is_own_vm_process(
+            &proc("emulator", "/opt/sdk/emulator/emulator", "-avd Pixel_8"),
+            rt, "windroid", adb
         ));
     }
 

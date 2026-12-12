@@ -9,6 +9,7 @@
 //! ```
 
 use crate::i18n::{log_fill, log_strings};
+use crate::platform;
 use crate::procutil;
 use crate::settings::{self, Settings};
 use crate::userdata;
@@ -50,8 +51,8 @@ impl Runtime {
 }
 
 fn is_runtime_dir(dir: &Path) -> bool {
-    dir.join("emulator").join("emulator.exe").is_file()
-        && dir.join("platform-tools").join("adb.exe").is_file()
+    dir.join("emulator").join(platform::emulator_name()).is_file()
+        && dir.join("platform-tools").join(platform::adb_name()).is_file()
         && find_image(&dir.join("system-images")).is_some()
 }
 
@@ -125,7 +126,7 @@ pub fn find_image(sys_root: &Path) -> Option<ImageChoice> {
         if img.api != "34" {
             score += 5;
         }
-        if img.abi != "x86_64" {
+        if img.abi != platform::host_abi() {
             score += 3;
         }
         score
@@ -196,8 +197,8 @@ pub fn discover() -> Option<Runtime> {
             data.join("avd")
         };
         return Some(Runtime {
-            emulator_exe: root.join("emulator").join("emulator.exe"),
-            adb_exe: root.join("platform-tools").join("adb.exe"),
+            emulator_exe: root.join("emulator").join(platform::emulator_name()),
+            adb_exe: root.join("platform-tools").join(platform::adb_name()),
             root,
             sys_img_root,
             image,
@@ -211,8 +212,15 @@ pub fn discover() -> Option<Runtime> {
 /// The standalone distribution is just WinDroid.exe + runtime.zip in
 /// one folder; first launch unpacks it to `runtime\` next to the exe.
 pub fn same_folder_zip() -> Option<PathBuf> {
-    let zip = procutil::exe_dir().join("runtime.zip");
-    zip.is_file().then_some(zip)
+    let dir = procutil::exe_dir();
+    // Per-OS package name first, then the generic name.
+    for name in [crate::download::runtime_asset_base(), "runtime.zip"] {
+        let zip = dir.join(name);
+        if zip.is_file() {
+            return Some(zip);
+        }
+    }
+    None
 }
 
 /// Unpack runtime.zip into `dest` (the `runtime\` folder next to the
@@ -288,11 +296,51 @@ pub fn unpack_runtime_zip(
             std::fs::create_dir_all(parent)
                 .map_err(|e| log_fill(&log_fill(&log_strings().err_create, "what", &parent.display().to_string()), "error", &e.to_string()))?;
         }
+        // Unix mode + symlink: Linux/macOS emulator packages ship
+        // shared libraries as symlinks and binaries need +x; a
+        // plain file copy of a symlink target path breaks loading.
+        let unix_mode = entry.unix_mode();
+        let is_symlink = unix_mode.map(|m| m & 0o170000 == 0o120000).unwrap_or(false);
+        if is_symlink {
+            #[cfg(unix)]
+            {
+                use std::io::Read;
+                let mut target = String::new();
+                let _ = entry.read_to_string(&mut target);
+                let _ = std::fs::remove_file(&out_path);
+                // Only relative targets inside the tree.
+                if !target.is_empty()
+                    && !target.starts_with('/')
+                    && !target.split('/').any(|part| part == "..")
+                {
+                    let _ = std::os::unix::fs::symlink(&target, &out_path);
+                }
+                done_bytes += entry.size();
+                continue;
+            }
+            #[cfg(not(unix))]
+            {
+                // Windows packages have no symlinks; skip defensively.
+                continue;
+            }
+        }
         let mut out = std::fs::File::create(&out_path)
             .map_err(|e| log_fill(&log_fill(&log_strings().err_write, "what", &out_path.display().to_string()), "error", &e.to_string()))?;
         let declared = entry.size();
         let written = std::io::copy(&mut entry, &mut out)
             .map_err(|e| log_fill(&log_fill(&log_strings().err_corrupt, "what", &out_path.display().to_string()), "error", &e.to_string()))?;
+        drop(out);
+        #[cfg(unix)]
+        if let Some(mode) = unix_mode {
+            use std::os::unix::fs::PermissionsExt;
+            let perm = mode & 0o777;
+            if perm != 0 {
+                let _ = std::fs::set_permissions(
+                    &out_path,
+                    std::fs::Permissions::from_mode(perm),
+                );
+            }
+        }
         if written != declared {
             return Err(log_fill(
                 &log_fill(
@@ -321,8 +369,8 @@ pub fn unpack_runtime_zip(
     // The zip may ship compressed images (system.img.xz etc.); those
     // get expanded by expand_compressed_images, so here we only check
     // the executables landed.
-    if dest.join("emulator").join("emulator.exe").is_file()
-        && dest.join("platform-tools").join("adb.exe").is_file()
+    if dest.join("emulator").join(platform::emulator_name()).is_file()
+        && dest.join("platform-tools").join(platform::adb_name()).is_file()
     {
         log(log_strings().unpack_done);
         Ok(())
@@ -541,22 +589,29 @@ pub fn deploy_same_folder(log: &dyn Fn(String)) -> Result<Runtime, String> {
 pub fn zip_prefix<'a>(names: impl Iterator<Item = &'a str>) -> Option<String> {
     for name in names {
         let normalized = name.replace('\\', "/");
-        if let Some(pos) = normalized.to_lowercase().find("emulator/emulator.exe") {
-            if pos == 0 || normalized.as_bytes()[pos - 1] == b'/' {
-                return Some(normalized[..pos].to_string());
+        let lower = normalized.to_lowercase();
+        // Windows package: emulator/emulator.exe; Linux/macOS
+        // package: emulator/emulator (exact segment, so
+        // emulator/emulator-check or lib64 files don't match).
+        for needle in ["emulator/emulator.exe", "emulator/emulator"] {
+            if let Some(pos) = lower.find(needle) {
+                let end = pos + needle.len();
+                let boundary = end == lower.len()
+                    || lower.as_bytes()[end] == b'/';
+                if (pos == 0 || normalized.as_bytes()[pos - 1] == b'/')
+                    && (needle.ends_with(".exe") || boundary)
+                {
+                    return Some(normalized[..pos].to_string());
+                }
             }
         }
     }
     None
 }
 
-/// Host adb key directory: `%USERPROFILE%\.android`.
+/// Host adb key directory: `~/.android` on every OS.
 pub fn host_key_dir() -> Option<PathBuf> {
-    let home = std::env::var("USERPROFILE")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| std::env::var("HOME").ok().filter(|s| !s.is_empty()))?;
-    Some(PathBuf::from(home).join(".android"))
+    Some(platform::home_dir()?.join(".android"))
 }
 
 /// Make sure `%USERPROFILE%\.android\adbkey.pub` exists (adb keygen if not),
@@ -754,7 +809,7 @@ pub fn ensure_avd(rt: &Runtime, s: &Settings, gpu: &str) -> Result<AvdPrepared, 
     let (cam_back, cam_front) = camera_modes(rt, s);
     let cfg = [
         format!("AvdId={AVD_NAME}"),
-        "avd.ini.displayname=WinDroid".to_string(),
+        "avd.ini.displayname=DroidNest".to_string(),
         "avd.ini.encoding=UTF-8".to_string(),
         format!("abi.type={}", img.abi),
         format!("hw.cpu.arch={cpu_arch}"),
@@ -992,7 +1047,7 @@ fn qemu_img_resize(rt: &Runtime, img: &Path, want_bytes: u64) -> Result<(), Stri
     let exe = rt
         .emulator_exe
         .parent()
-        .map(|d| d.join("qemu-img.exe"))
+        .map(|d| d.join(platform::qemu_img_name()))
         .unwrap_or_default();
     // Argument order matters: `qemu-img resize -f raw <file> <size>`.
     let mut cmd = procutil::hidden_command(&exe);
@@ -1011,16 +1066,30 @@ fn qemu_img_resize(rt: &Runtime, img: &Path, want_bytes: u64) -> Result<(), Stri
 }
 
 fn resize2fs(rt: &Runtime, img: &Path) -> Result<(), String> {
-    // Bundled resize2fs is a cygwin build; it must run from bin64 to find DLLs.
-    let bin = rt
-        .emulator_exe
-        .parent()
-        .map(|d| d.join("bin64"))
-        .unwrap_or_default();
-    let exe = bin.join("resize2fs.exe");
-    if !exe.is_file() {
-        return Err(log_fill(&log_strings().err_missing_tool, "what", "resize2fs.exe"));
+    // Bundled resize2fs location differs per OS: Windows cygwin
+    // build in emulator/bin64 (must run from there to find DLLs),
+    // Linux/macOS in emulator/lib64 (or bin64 on older builds).
+    let emu_dir = rt.emulator_exe.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+    let mut found: Option<PathBuf> = None;
+    for sub in ["bin64", "lib64", ""] {
+        let cand = if sub.is_empty() {
+            emu_dir.join(platform::resize2fs_name())
+        } else {
+            emu_dir.join(sub).join(platform::resize2fs_name())
+        };
+        if cand.is_file() {
+            found = Some(cand);
+            break;
+        }
     }
+    let Some(exe) = found else {
+        return Err(log_fill(
+            &log_strings().err_missing_tool,
+            "what",
+            &platform::resize2fs_name(),
+        ));
+    };
+    let bin = exe.parent().map(|d| d.to_path_buf()).unwrap_or_default();
     let mut cmd = procutil::hidden_command(&exe);
     cmd.arg(img).current_dir(&bin);
     let out = procutil::run_capture(&mut cmd).map_err(|e| log_fill(&log_fill(&log_strings().err_failed, "what", "resize2fs"), "error", &e.to_string()))?;
@@ -1169,7 +1238,7 @@ pub fn runtime_state() -> RuntimeState {
         exe_dir.join("runtime"),
         exe_dir.join("resources").join("runtime"),
     ] {
-        if cand.join("emulator").join("emulator.exe").is_file()
+        if cand.join("emulator").join(platform::emulator_name()).is_file()
             && find_image(&cand.join("system-images")).is_none()
         {
             return RuntimeState::Partial(log_strings().runtime_folder_incomplete);
@@ -1177,6 +1246,346 @@ pub fn runtime_state() -> RuntimeState {
     }
     RuntimeState::Missing
 }
+
+
+/// Unpack one component zip into `dest`, stripping the wrapping
+/// prefix detected from `marker` (e.g. "emulator/emulator" or
+/// "system.img"). Preserves Unix modes and symlinks (Linux/macOS
+/// emulator libraries are symlinks; losing them breaks loading).
+#[cfg_attr(windows, allow(dead_code))]
+pub fn unpack_component_zip(
+    zip_path: &Path,
+    dest: &Path,
+    markers: &[&str],
+    log: &dyn Fn(String),
+) -> Result<(), String> {
+    let file = std::fs::File::open(zip_path).map_err(|e| {
+        log_fill(
+            &log_fill(&log_strings().err_open, "what", &zip_path.display().to_string()),
+            "error",
+            &e.to_string(),
+        )
+    })?;
+    let mut archive = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| {
+        log_fill(
+            &log_fill(&log_strings().err_corrupt, "what", &zip_path.display().to_string()),
+            "error",
+            &e.to_string(),
+        )
+    })?;
+    let mut names: Vec<String> = Vec::new();
+    for i in 0..archive.len() {
+        if let Ok(entry) = archive.by_index(i) {
+            names.push(entry.name().map(|n| n.into_owned()).unwrap_or_default());
+        }
+    }
+    // Prefix = everything before the marker segment.
+    let mut prefix: Option<String> = None;
+    'outer: for name in &names {
+        let normalized = name.replace('\\', "/");
+        let lower = normalized.to_lowercase();
+        for marker in markers {
+            if let Some(pos) = lower.find(marker) {
+                let end = pos + marker.len();
+                let boundary =
+                    end == lower.len() || lower.as_bytes()[end] == b'/';
+                if (pos == 0 || normalized.as_bytes()[pos - 1] == b'/') && boundary {
+                    prefix = Some(normalized[..pos].to_string());
+                    break 'outer;
+                }
+            }
+        }
+    }
+    let Some(prefix) = prefix else {
+        return Err(log_fill(
+            &log_strings().err_not_package,
+            "what",
+            &zip_path.display().to_string(),
+        ));
+    };
+    std::fs::create_dir_all(dest).map_err(|e| {
+        log_fill(
+            &log_fill(&log_strings().err_create, "what", &dest.display().to_string()),
+            "error",
+            &e.to_string(),
+        )
+    })?;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| {
+            log_fill(
+                &log_fill(&log_strings().err_read, "what", &zip_path.display().to_string()),
+                "error",
+                &e.to_string(),
+            )
+        })?;
+        let name = entry
+            .name()
+            .map(|n| n.replace('\\', "/"))
+            .unwrap_or_default();
+        let Some(rel) = name.strip_prefix(&prefix) else {
+            continue;
+        };
+        if rel.is_empty() || rel.split('/').any(|part| part == "..") {
+            continue;
+        }
+        // macOS AppleDouble resource-fork junk in Google zips.
+        if rel.rsplit('/').next().map(|n| n.starts_with("._")).unwrap_or(false) {
+            continue;
+        }
+        let out_path = dest.join(rel);
+        if entry.is_dir() {
+            let _ = std::fs::create_dir_all(&out_path);
+            continue;
+        }
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                log_fill(
+                    &log_fill(&log_strings().err_create, "what", &parent.display().to_string()),
+                    "error",
+                    &e.to_string(),
+                )
+            })?;
+        }
+        let unix_mode = entry.unix_mode();
+        let is_symlink = unix_mode.map(|m| m & 0o170000 == 0o120000).unwrap_or(false);
+        if is_symlink {
+            #[cfg(unix)]
+            {
+                use std::io::Read;
+                let mut target = String::new();
+                let _ = entry.read_to_string(&mut target);
+                let _ = std::fs::remove_file(&out_path);
+                if !target.is_empty() && !target.starts_with('/') {
+                    // Allow ../ only if it stays inside dest.
+                    let mut depth = rel.matches('/').count() as i32;
+                    let mut escapes = false;
+                    for part in target.split('/') {
+                        match part {
+                            ".." => {
+                                depth -= 1;
+                                if depth < 0 {
+                                    escapes = true;
+                                }
+                            }
+                            "." | "" => {}
+                            _ => depth += 1,
+                        }
+                    }
+                    if !escapes {
+                        let _ = std::os::unix::fs::symlink(&target, &out_path);
+                    }
+                }
+            }
+            continue;
+        }
+        let mut out = std::fs::File::create(&out_path).map_err(|e| {
+            log_fill(
+                &log_fill(&log_strings().err_write, "what", &out_path.display().to_string()),
+                "error",
+                &e.to_string(),
+            )
+        })?;
+        let declared = entry.size();
+        let written = std::io::copy(&mut entry, &mut out).map_err(|e| {
+            log_fill(
+                &log_fill(&log_strings().err_corrupt, "what", &out_path.display().to_string()),
+                "error",
+                &e.to_string(),
+            )
+        })?;
+        drop(out);
+        if written != declared {
+            return Err(log_strings().err_size_mismatch);
+        }
+        #[cfg(unix)]
+        if let Some(mode) = unix_mode {
+            use std::os::unix::fs::PermissionsExt;
+            let perm = mode & 0o777;
+            if perm != 0 {
+                let _ = std::fs::set_permissions(
+                    &out_path,
+                    std::fs::Permissions::from_mode(perm),
+                );
+            }
+        }
+        let _ = log;
+    }
+    Ok(())
+}
+
+/// Hardware acceleration probe (`emulator -accel-check`):
+/// Linux needs KVM (/dev/kvm permission is the common silent
+/// failure), macOS uses Hypervisor.framework, Windows WHPX.
+/// Returns the human line for the log; never blocks boot.
+pub fn accel_check(rt: &Runtime) -> String {
+    let mut cmd = procutil::hidden_command(&rt.emulator_exe);
+    cmd.arg("-accel-check")
+        .env("ANDROID_SDK_ROOT", &rt.root)
+        .env("ANDROID_HOME", &rt.root);
+    match procutil::run_capture(&mut cmd) {
+        Ok(out) => {
+            let text = procutil::output_text(&out);
+            let line = text
+                .lines()
+                .map(|l| l.trim())
+                .filter(|l| !l.is_empty() && *l != "accel:")
+                .last()
+                .unwrap_or("")
+                .to_string();
+            #[cfg(target_os = "linux")]
+            let line = if line.to_lowercase().contains("kvm")
+                && (line.to_lowercase().contains("not")
+                    || line.to_lowercase().contains("permission")
+                    || line.to_lowercase().contains("denied"))
+            {
+                format!("{line} (check /dev/kvm permission: sudo usermod -aG kvm $USER, then re-login)")
+            } else {
+                line
+            };
+            line
+        }
+        Err(e) => format!("accel-check failed: {e}"),
+    }
+}
+
+/// Linux/macOS first-launch deploy from Google's official
+/// components (see download::fetch_google_components): emulator,
+/// platform-tools and the Android 14 Play system image for the
+/// host ABI, assembled into the same runtime/ layout Windows
+/// uses. Downloads are resumable and size-verified exactly.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn download_google_and_deploy(
+    progress: &dyn Fn(crate::download::Progress),
+    log: &dyn Fn(String),
+) -> Result<Runtime, String> {
+    let exe_dir = procutil::exe_dir();
+    let dest = exe_dir.join("runtime");
+    let dl_dir = exe_dir.join(".windroid-download");
+    std::fs::create_dir_all(&dl_dir).map_err(|e| e.to_string())?;
+    let components = crate::download::fetch_google_components()?;
+    let total_size: u64 = components.iter().map(|c| c.size).sum();
+    log(log_fill(
+        &log_fill(
+            &log_strings().parts_start,
+            "gb",
+            &format!("{:.2}", total_size as f64 / 1e9),
+        ),
+        "count",
+        &components.len().to_string(),
+    ));
+    crate::applog::append(
+        "runtime source: Google dl.google.com official emulator/platform-tools/system-image (Android SDK license terms apply)",
+    );
+    let abi = platform::host_abi();
+    let image_dest = dest
+        .join("system-images")
+        .join("android-34")
+        .join("google_apis_playstore")
+        .join(abi);
+    let mut base_done: u64 = 0;
+    for (idx, comp) in components.iter().enumerate() {
+        let zip_path = dl_dir.join(&comp.name);
+        let already = zip_path
+            .metadata()
+            .map(|m| m.len() == comp.size)
+            .unwrap_or(false);
+        if !already {
+            let base = base_done;
+            crate::download::download_resumable(
+                &comp.url,
+                &zip_path,
+                Some(comp.size),
+                None,
+                &|p| {
+                    progress(crate::download::Progress {
+                        done: base + p.done,
+                        total: Some(total_size),
+                        speed: p.speed,
+                    })
+                },
+            )?;
+        }
+        base_done += comp.size;
+        // 0 emulator, 1 platform-tools, 2 system image.
+        let (target, markers): (PathBuf, Vec<String>) = match idx {
+            0 => (
+                dest.clone(),
+                vec![
+                    format!("emulator/{}", platform::emulator_name()),
+                    platform::emulator_name(),
+                ],
+            ),
+            1 => (
+                dest.clone(),
+                vec![
+                    format!("platform-tools/{}", platform::adb_name()),
+                    platform::adb_name(),
+                ],
+            ),
+            _ => (image_dest.clone(), vec!["system.img".to_string()]),
+        };
+        let marker_refs: Vec<&str> = markers.iter().map(|s| s.as_str()).collect();
+        // Emulator/platform-tools zips wrap in emulator/ or
+        // platform-tools/; when the marker is at zip root with
+        // that folder, prefix is empty and dest stays runtime/.
+        // When files sit at zip root, prefix is empty too but the
+        // folder is missing — detect and retarget.
+        let target = if idx < 2 {
+            let folder = if idx == 0 { "emulator" } else { "platform-tools" };
+            if zip_has_top_folder(&zip_path, folder) {
+                dest.clone()
+            } else {
+                dest.join(folder)
+            }
+        } else {
+            target
+        };
+        log(log_fill(
+            &log_fill(&log_strings().unpacking_runtime, "gb", &format!("{:.1}", comp.size as f64 / 1e9)),
+            "path",
+            &target.display().to_string(),
+        ));
+        unpack_component_zip(&zip_path, &target, &marker_refs, log)?;
+    }
+    // Binaries must be executable even if the zip lost modes.
+    for p in [
+        dest.join("emulator").join(platform::emulator_name()),
+        dest.join("emulator").join(platform::qemu_img_name()),
+        dest.join("platform-tools").join(platform::adb_name()),
+    ] {
+        platform::make_executable(&p);
+    }
+    expand_compressed_images(&dest, log)?;
+    let rt = discover().ok_or_else(|| log_strings().runtime_unusable)?;
+    for comp in &components {
+        let _ = std::fs::remove_file(dl_dir.join(&comp.name));
+    }
+    let _ = std::fs::remove_dir(&dl_dir);
+    log(log_strings().deploy_done);
+    Ok(rt)
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn zip_has_top_folder(zip_path: &Path, folder: &str) -> bool {
+    let Ok(file) = std::fs::File::open(zip_path) else {
+        return false;
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(std::io::BufReader::new(file)) else {
+        return false;
+    };
+    let prefix = format!("{folder}/");
+    for i in 0..archive.len() {
+        if let Ok(entry) = archive.by_index(i) {
+            if let Ok(name) = entry.name() {
+                if name.replace('\\', "/").starts_with(&prefix) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 
 /// Full download → verify → unpack → expand → verify pipeline.
 /// `custom_url` empty = official GitHub Release (split parts
@@ -1191,7 +1600,24 @@ pub fn download_and_deploy(
     let exe_dir = procutil::exe_dir();
     let zip_path = exe_dir.join("runtime.zip");
     let parts = if custom_url.trim().is_empty() {
-        crate::download::fetch_runtime_parts()?
+        match crate::download::fetch_runtime_parts() {
+            Ok(parts) => parts,
+            Err(e) => {
+                // No per-OS runtime package published yet: on
+                // Linux/macOS assemble the runtime from Google's
+                // official components instead of offering the
+                // Windows package (its binaries cannot run here).
+                #[cfg(not(windows))]
+                {
+                    crate::applog::append(&format!(
+                        "no GitHub runtime package for this OS ({e}); using Google components"
+                    ));
+                    return download_google_and_deploy(progress, log);
+                }
+                #[cfg(windows)]
+                return Err(e);
+            }
+        }
     } else {
         vec![crate::download::RuntimePart {
             name: "runtime.zip".to_string(),

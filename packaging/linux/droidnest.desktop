@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DroidNest
+Comment=Android with Play Store and root
+Exec=DroidNest
+Icon=droidnest
+Terminal=false
+Categories=System;Emulator;

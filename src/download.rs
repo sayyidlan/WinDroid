@@ -76,7 +76,7 @@ pub fn download_resumable(
     }
 
     let agent = agent();
-    let mut req = agent.get(url).header("User-Agent", "WinDroid/1.0.0");
+    let mut req = agent.get(url).header("User-Agent", "DroidNest/1.0.0");
     if have > 0 {
         req = req.header("Range", &format!("bytes={have}-"));
     }
@@ -206,15 +206,28 @@ pub struct RuntimePart {
 pub const RELEASE_API: &str =
     "https://api.github.com/repos/sayyidlan/WinDroid/releases/latest";
 
-/// Ask GitHub for the latest release and pick the runtime assets:
-/// a single `runtime.zip` if published, otherwise the split
-/// `runtime.zip.part-00`, `part-01`, … in order. Sizes and
-/// SHA-256 digests come from the API, so verification uses exact
-/// expected values, never guesses.
+/// Runtime package asset base name for this OS. Windows keeps the
+/// historic `runtime.zip`; Linux/macOS packages must be named
+/// `runtime-linux.zip` / `runtime-macos.zip` (split parts:
+/// `runtime-linux.zip.part-00`, …) so a Windows runtime — whose
+/// emulator/adb binaries cannot run elsewhere — is never offered
+/// to the wrong OS.
+pub fn runtime_asset_base() -> &'static str {
+    match crate::platform::os_key() {
+        "linux" => "runtime-linux.zip",
+        "macos" => "runtime-macos.zip",
+        _ => "runtime.zip",
+    }
+}
+
+/// Ask GitHub for the latest release and pick the runtime assets
+/// for this OS: a single zip if published, otherwise split parts
+/// in order. Sizes and SHA-256 digests come from the API, so
+/// verification uses exact expected values, never guesses.
 pub fn fetch_runtime_parts() -> Result<Vec<RuntimePart>, String> {
     let mut resp = agent()
         .get(RELEASE_API)
-        .header("User-Agent", "WinDroid/1.0.0")
+        .header("User-Agent", "DroidNest/1.0.0")
         .header("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| log_fill(&log_strings().err_release, "error", &e.to_string()))?;
@@ -235,8 +248,9 @@ pub fn parse_runtime_parts(json: &str) -> Result<Vec<RuntimePart>, String> {
     let mut parts: Vec<RuntimePart> = Vec::new();
     for a in assets {
         let name = a.get("name").and_then(|n| n.as_str()).unwrap_or("");
-        let is_runtime = name == "runtime.zip"
-            || name.starts_with("runtime.zip.part-");
+        let base = runtime_asset_base();
+        let is_runtime = name == base
+            || name.starts_with(&format!("{base}.part-"));
         if !is_runtime {
             continue;
         }
@@ -261,7 +275,7 @@ pub fn parse_runtime_parts(json: &str) -> Result<Vec<RuntimePart>, String> {
         }
     }
     // Single zip wins; otherwise split parts in name order.
-    if let Some(single) = parts.iter().find(|p| p.name == "runtime.zip") {
+    if let Some(single) = parts.iter().find(|p| p.name == runtime_asset_base()) {
         return Ok(vec![single.clone()]);
     }
     parts.sort_by(|a, b| a.name.cmp(&b.name));
@@ -271,33 +285,194 @@ pub fn parse_runtime_parts(json: &str) -> Result<Vec<RuntimePart>, String> {
     Ok(parts)
 }
 
+// ---- Google official runtime components (Linux / macOS) ----
+//
+// The published runtime.zip contains Windows binaries and cannot
+// run elsewhere. Until per-OS runtime packages are published on
+// GitHub Releases, Linux/macOS builds download the three official
+// components from Google (dl.google.com) and assemble the same
+// runtime/ layout: emulator + platform-tools + Android 14
+// google_apis_playstore system image for the host ABI. Sizes come
+// from Google's repository XML and are verified exactly; the
+// components remain under the Android SDK license terms.
+
+#[cfg_attr(windows, allow(dead_code))]
+pub struct GoogleComponent {
+    pub name: String,
+    pub url: String,
+    pub size: u64,
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn fetch_text(url: &str) -> Result<String, String> {
+    let mut resp = agent()
+        .get(url)
+        .header("User-Agent", "DroidNest/1.0.0")
+        .call()
+        .map_err(|e| log_fill(&log_strings().err_release, "error", &e.to_string()))?;
+    resp.body_mut()
+        .read_to_string()
+        .map_err(|e| log_fill(&log_strings().err_release, "error", &e.to_string()))
+}
+
+/// Pick the stable archive for `package` matching host-os/arch
+/// from Android repository XML. Preview entries carry no
+/// <revision> and are skipped; highest revision wins.
+/// Returns (filename, exact size).
+#[cfg_attr(windows, allow(dead_code))]
+pub fn parse_google_archive(
+    xml: &str,
+    package: &str,
+    host_os: &str,
+    host_arch: Option<&str>,
+) -> Option<(String, u64)> {
+    let mut best: Option<((u64, u64, u64), String, u64)> = None;
+    for chunk in xml.split("<remotePackage ").skip(1) {
+        let Some(path_end) = chunk.find('"') else { continue };
+        // chunk starts after `<remotePackage `, first attr is path="…"
+        let head = &chunk[..chunk.find('>').unwrap_or(chunk.len())];
+        if !head.contains(&format!("path=\"{package}\"")) {
+            continue;
+        }
+        let _ = path_end;
+        let body = chunk.split("</remotePackage>").next().unwrap_or(chunk);
+        // Stable channel only: dev/beta entries (channel-1/2)
+        // can carry HIGHER revisions than stable — first-match
+        // or max-revision alone would ship a dev emulator.
+        if body.contains("channelRef") && !body.contains("channelRef ref=\"channel-0\"") {
+            continue;
+        }
+        // Stable only: must carry a revision.
+        let Some(rev) = tag_text(body, "revision") else {
+            continue;
+        };
+        let num = |tag: &str| {
+            tag_text(&rev, tag)
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        let revision = (num("major"), num("minor"), num("micro"));
+        for archive in body.split("<archive>").skip(1) {
+            let archive = archive.split("</archive>").next().unwrap_or(archive);
+            let os = tag_text(archive, "host-os");
+            if let Some(os) = &os {
+                if os.trim() != host_os {
+                    continue;
+                }
+            }
+            if let (Some(want), Some(got)) = (host_arch, tag_text(archive, "host-arch")) {
+                if got.trim() != want {
+                    continue;
+                }
+            }
+            let (Some(url), Some(size)) = (
+                tag_text(archive, "url"),
+                tag_text(archive, "size").and_then(|s| s.trim().parse::<u64>().ok()),
+            ) else {
+                continue;
+            };
+            let url = url.trim().to_string();
+            if url.is_empty() || size == 0 {
+                continue;
+            }
+            if best.as_ref().map(|(r, _, _)| revision > *r).unwrap_or(true) {
+                best = Some((revision, url, size));
+            }
+        }
+    }
+    best.map(|(_, url, size)| (url, size))
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn tag_text(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = xml.find(&open)? + open.len();
+    let end = xml[start..].find(&close)? + start;
+    Some(xml[start..end].to_string())
+}
+
+/// Resolve the three Google components for this host.
+/// Order: emulator, platform-tools, system image.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn fetch_google_components() -> Result<Vec<GoogleComponent>, String> {
+    let (host_os, host_arch) = match crate::platform::os_key() {
+        "linux" => ("linux", Some("x64")),
+        "macos" => (
+            "macosx",
+            Some(if cfg!(target_arch = "aarch64") {
+                "aarch64"
+            } else {
+                "x64"
+            }),
+        ),
+        _ => return Err(log_strings().err_no_asset),
+    };
+    let repo = fetch_text("https://dl.google.com/android/repository/repository2-3.xml")?;
+    let mut out = Vec::new();
+    for package in ["emulator", "platform-tools"] {
+        // platform-tools archives carry no host-arch.
+        let arch = if package == "emulator" { host_arch } else { None };
+        let (file, size) = parse_google_archive(&repo, package, host_os, arch)
+            .ok_or_else(|| log_strings().err_no_asset)?;
+        out.push(GoogleComponent {
+            name: file.clone(),
+            url: format!("https://dl.google.com/android/repository/{file}"),
+            size,
+        });
+    }
+    let abi = crate::platform::host_abi();
+    let sys_xml = fetch_text(
+        "https://dl.google.com/android/repository/sys-img/google_apis_playstore/sys-img2-3.xml",
+    )?;
+    let package = format!("system-images;android-34;google_apis_playstore;{abi}");
+    let (file, size) = parse_google_archive(&sys_xml, &package, host_os, None)
+        .ok_or_else(|| log_strings().err_no_asset)?;
+    out.push(GoogleComponent {
+        name: file.clone(),
+        url: format!(
+            "https://dl.google.com/android/repository/sys-img/google_apis_playstore/{file}"
+        ),
+        size,
+    });
+    Ok(out)
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn parse_split_parts_with_digests() {
-        let json = r#"{"assets":[
-            {"name":"WinDroid-Setup.exe","size":10,"browser_download_url":"https://x/s","digest":"sha256:aa"},
-            {"name":"runtime.zip.part-01","size":200,"browser_download_url":"https://x/1","digest":"sha256:bb"},
-            {"name":"runtime.zip.part-00","size":300,"browser_download_url":"https://x/0","digest":"sha256:cc"}
-        ]}"#;
-        let parts = parse_runtime_parts(json).unwrap();
+        let base = runtime_asset_base();
+        let json = format!(
+            r#"{{"assets":[
+            {{"name":"WinDroid-Setup.exe","size":10,"browser_download_url":"https://x/s","digest":"sha256:aa"}},
+            {{"name":"runtime-otheros.zip.part-00","size":999,"browser_download_url":"https://x/win","digest":"sha256:ww"}},
+            {{"name":"{base}.part-01","size":200,"browser_download_url":"https://x/1","digest":"sha256:bb"}},
+            {{"name":"{base}.part-00","size":300,"browser_download_url":"https://x/0","digest":"sha256:cc"}}
+        ]}}"#
+        );
+        let parts = parse_runtime_parts(&json).unwrap();
         assert_eq!(parts.len(), 2);
-        assert_eq!(parts[0].name, "runtime.zip.part-00");
+        assert_eq!(parts[0].name, format!("{base}.part-00"));
         assert_eq!(parts[0].size, 300);
         assert_eq!(parts[0].sha256.as_deref(), Some("cc"));
     }
 
     #[test]
     fn parse_single_zip_preferred() {
-        let json = r#"{"assets":[
-            {"name":"runtime.zip.part-00","size":300,"browser_download_url":"https://x/0"},
-            {"name":"runtime.zip","size":500,"browser_download_url":"https://x/z"}
-        ]}"#;
-        let parts = parse_runtime_parts(json).unwrap();
+        let base = runtime_asset_base();
+        let json = format!(
+            r#"{{"assets":[
+            {{"name":"{base}.part-00","size":300,"browser_download_url":"https://x/0"}},
+            {{"name":"{base}","size":500,"browser_download_url":"https://x/z"}}
+        ]}}"#
+        );
+        let parts = parse_runtime_parts(&json).unwrap();
         assert_eq!(parts.len(), 1);
-        assert_eq!(parts[0].name, "runtime.zip");
+        assert_eq!(parts[0].name, base);
     }
 
     #[test]
@@ -310,5 +485,38 @@ mod tests {
             sha256_file(&p).unwrap(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn google_xml_picks_stable_host_archive() {
+        // Trimmed shape of dl.google.com repository2-3.xml: a
+        // preview entry (no revision) and a stable entry; only
+        // the stable archive for our host-os/arch may be picked.
+        let xml = r#"
+        <remotePackage path="emulator">
+          <channelRef ref="channel-2"/>
+          <revision><major>99</major><minor>0</minor><micro>0</micro></revision>
+          <archives><archive><complete><size>1</size>
+          <url>emulator_linux_x64-999.zip</url></complete>
+          <host-os>linux</host-os><host-arch>x64</host-arch></archive></archives>
+        </remotePackage>
+        <remotePackage path="emulator">
+          <channelRef ref="channel-0"/>
+          <revision><major>37</major><minor>4</minor><micro>3</micro></revision>
+          <archives>
+          <archive><complete><size>353571953</size>
+          <url>emulator-linux_x64-17110731.zip</url></complete>
+          <host-os>linux</host-os><host-arch>x64</host-arch></archive>
+          <archive><complete><size>417393611</size>
+          <url>emulator-darwin_aarch64-17110731.zip</url></complete>
+          <host-os>macosx</host-os><host-arch>aarch64</host-arch></archive>
+          </archives>
+        </remotePackage>"#;
+        let linux = parse_google_archive(xml, "emulator", "linux", Some("x64")).unwrap();
+        assert_eq!(linux.0, "emulator-linux_x64-17110731.zip");
+        assert_eq!(linux.1, 353571953);
+        let mac = parse_google_archive(xml, "emulator", "macosx", Some("aarch64")).unwrap();
+        assert_eq!(mac.0, "emulator-darwin_aarch64-17110731.zip");
+        assert!(parse_google_archive(xml, "emulator", "windows", Some("x64")).is_none());
     }
 }

@@ -6,11 +6,11 @@
 //! - 0.7.2: title match + clear WS_EX_TOPMOST once a second. Not enough.
 //! - 0.7.3: process match + 300ms sweep + one counter-raise after boot.
 //!   His log proved matching works and the counter-raise fired
-//!   ("已压回 WinDroid 后面"), yet the window was STILL pinned over the
+//!   ("已压回 DroidNest 后面"), yet the window was STILL pinned over the
 //!   browser half off-screen: one push-back is not enough, the emulator
 //!   re-raises itself (and WS_EX_TOPMOST may still have been set when we
 //!   sent it behind, so the demotion never stuck).
-//! - 0.7.4: continuous enforcement (demote behind WinDroid during a
+//! - 0.7.4: continuous enforcement (demote behind DroidNest during a
 //!   grace period). Overshot: Sayyid wants the Android screen visible
 //!   and usable, just not pinned on top of everything and not half
 //!   off-screen. "为什么要压回后面"
@@ -23,7 +23,7 @@
 //!   * applies the optional minimized-start escape hatch (settings
 //!     toggle), restored when the user clicks an app / Lawnchair.
 //!   Matching is title-or-process-name in any directory (his runtime
-//!   lives at D:\WinDroid\resources\runtime; a runtime-dir prefix
+//!   lives at D:\DroidNest\resources\runtime; a runtime-dir prefix
 //!   check must never be the thing that fails). Every candidate is
 //!   logged with title, pid and full exe path, and every action is
 //!   logged (caller adds a timestamp).
@@ -381,7 +381,7 @@ mod imp {
         let my_pid = std::process::id();
         windows
             .iter()
-            .find(|w| w.pid == my_pid && w.title == "WinDroid")
+            .find(|w| w.pid == my_pid && w.title == "DroidNest")
     }
 
     /// Candidate emulator windows with their exe paths resolved.
@@ -636,13 +636,13 @@ mod tests {
 
     #[test]
     fn exe_matcher() {
-        let root = Some("D:\\WinDroid\\runtime");
+        let root = Some("D:\\DroidNest\\runtime");
         assert!(is_our_emulator_exe(
-            "D:\\WinDroid\\runtime\\emulator\\emulator.exe",
+            "D:\\DroidNest\\runtime\\emulator\\emulator.exe",
             root
         ));
         assert!(is_our_emulator_exe(
-            "D:/WinDroid/runtime/emulator/qemu/windows-x86_64/qemu-system-x86_64.exe",
+            "D:/DroidNest/runtime/emulator/qemu/windows-x86_64/qemu-system-x86_64.exe",
             root
         ));
         // Same exe name, someone else's install: no match under root,
@@ -655,16 +655,16 @@ mod tests {
             "C:\\Android\\sdk\\emulator\\emulator.exe"
         ));
         assert!(is_emulator_exe_name(
-            "D:\\WinDroid\\resources\\runtime\\emulator\\qemu\\windows-x86_64\\qemu-system-x86_64.exe"
+            "D:\\DroidNest\\resources\\runtime\\emulator\\qemu\\windows-x86_64\\qemu-system-x86_64.exe"
         ));
         assert!(!is_emulator_exe_name(
-            "D:\\WinDroid\\runtime\\platform-tools\\adb.exe"
+            "D:\\DroidNest\\runtime\\platform-tools\\adb.exe"
         ));
         // No runtime root: name alone.
         assert!(is_our_emulator_exe("C:\\x\\emulator.exe", None));
         // Root prefix must be a path boundary, not a substring.
         assert!(!is_our_emulator_exe(
-            "D:\\WinDroid\\runtime2\\emulator.exe",
+            "D:\\DroidNest\\runtime2\\emulator.exe",
             root
         ));
     }
@@ -674,7 +674,7 @@ mod tests {
         assert!(is_emulator_title("Android Emulator - windroid:5554"));
         assert!(is_emulator_title("Android Emulator - Pixel_8:5554"));
         assert!(is_emulator_title("Extended Controls - windroid:5554"));
-        assert!(!is_emulator_title("WinDroid"));
+        assert!(!is_emulator_title("DroidNest"));
         assert!(!is_emulator_title(""));
     }
 

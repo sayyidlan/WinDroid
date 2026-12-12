@@ -1,5 +1,5 @@
 fn main() {
-    // Embed the WinDroid icon + version info into the Windows exe.
+    // Embed the DroidNest icon + version info into the Windows exe.
     // Best-effort: if windres is unavailable the build still succeeds,
     // the exe just keeps the default icon.
     // NOTE: build scripts run on the host, so cfg(windows) would be wrong
@@ -8,9 +8,9 @@ fn main() {
     if target_os == "windows" {
         let mut res = winres::WindowsResource::new();
         res.set_icon("assets/appicon.ico");
-        res.set("ProductName", "WinDroid");
-        res.set("FileDescription", "WinDroid - Windows Subsystem for Android");
-        res.set("CompanyName", "WinDroid");
+        res.set("ProductName", "DroidNest");
+        res.set("FileDescription", "DroidNest - Android with Play Store and root");
+        res.set("CompanyName", "DroidNest");
         // Cross-compile: point winres at the mingw windres/ar.
         if std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default() == "gnu" {
             res.set_windres_path("x86_64-w64-mingw32-windres");

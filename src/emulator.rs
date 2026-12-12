@@ -264,6 +264,7 @@ pub fn start(
     if !s.play_store && rt.image.play {
         log(crate::i18n::lab_log().log_google_fallback);
     }
+    crate::applog::append(&format!("accel: {}", runtime::accel_check(rt)));
     runtime::ensure_host_adb_key(&rt.adb_exe)?;
     let adb = Adb::new(rt);
     // Restart the adb server so it loads the CURRENT host key and
@@ -344,16 +345,10 @@ pub fn start(
         if let Some(r) = adb.renderer_info() {
             log(log_fill(&log_strings().actual_render, "render", &r));
         }
-        // No child of ours to track; spawn a harmless placeholder is wrong,
-        // so represent adoption with the adb server kill path on stop.
-        // We use a dummy child (cmd /c exit) purely as a handle.
-        let dummy = procutil::hidden_command(std::path::Path::new("cmd"))
-            .args(["/C", "exit"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        // No child of ours to track; represent adoption with the
+        // adb server kill path on stop. A dummy instantly-exiting
+        // child is purely a handle.
+        let dummy = crate::platform::dummy_child().map_err(|e| e.to_string())?;
         return Ok(RunningEmulator {
             child: dummy,
             gpu: s.gpu.clone(),

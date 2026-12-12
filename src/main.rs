@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! WinDroid — Windows Subsystem for Android.
+//! DroidNest — Windows Subsystem for Android.
 //!
 //! Native egui app, no Electron, no webview. Standalone layout:
-//! WinDroid.exe + runtime.zip (or a `runtime\` folder) in one folder;
+//! DroidNest.exe + runtime.zip (or a `runtime\` folder) in one folder;
 //! first launch unpacks and expands the runtime next to the exe.
 //! An existing Electron install's runtime/data are still reused as a
 //! fallback, so installed apps carry over.
@@ -23,12 +23,14 @@ mod download;
 mod apkicon;
 mod emulator;
 mod lab;
+mod platform;
 mod procutil;
 mod i18n;
 mod rtl;
 mod runtime;
 mod settings;
 mod userdata;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod winfix;
 
 use adb::{Adb, AppInfo};
@@ -356,7 +358,7 @@ impl App {
         let t = i18n::strings(lang);
         let lt = i18n::lab_strings(lang);
         runtime::set_google_env(settings.play_store);
-        let theme = theme_kind(settings.theme_auto, settings.theme_dark, winfix::local_hour());
+        let theme = theme_kind(settings.theme_auto, settings.theme_dark, platform::local_hour());
         apply_theme(&cc.egui_ctx, theme);
         let (tx, rx) = channel();
         let mut app = Self {
@@ -1226,7 +1228,7 @@ impl App {
         let kind = theme_kind(
             self.settings.theme_auto,
             self.settings.theme_dark,
-            winfix::local_hour(),
+            platform::local_hour(),
         );
         if kind != self.theme {
             self.theme = kind;
@@ -1278,7 +1280,7 @@ impl eframe::App for App {
         // whenever set and clamps the window fully into the work
         // area if partly off-screen (plus the optional
         // minimized-start). No z-order enforcement, no pushing it
-        // behind WinDroid — that overshot (0.7.4).
+        // behind DroidNest — that overshot (0.7.4).
         if matches!(self.status, Status::Starting | Status::Ready)
             && self.last_topmost_sweep.elapsed() >= std::time::Duration::from_millis(300)
         {
@@ -1296,7 +1298,7 @@ impl eframe::App for App {
             }
             for action in &report.actions {
                 // Timestamped so action frequency is visible.
-                self.push_log(format!("[{}] {action}", winfix::local_clock()));
+                self.push_log(format!("[{}] {action}", platform::local_clock()));
             }
             if report.minimized {
                 self.emu_minimized_done = true;
@@ -1505,7 +1507,7 @@ impl App {
         ui.painter().text(
             egui::pos2(text_x, rect.center().y),
             text_align,
-            "WinDroid",
+            "DroidNest",
             serif(16.0),
             pal.text,
         );
@@ -2721,9 +2723,7 @@ impl App {
         if lab_open_shared {
             let dir = lab::shared_local_dir();
             let _ = std::fs::create_dir_all(&dir);
-            let _ = procutil::hidden_command(std::path::Path::new("explorer"))
-                .arg(&dir)
-                .spawn();
+            platform::open_folder(&dir);
         }
         if lab_sync_now {
             if let Some(rt) = self.runtime.clone() {
@@ -4078,7 +4078,7 @@ impl App {
                                 ui.add(egui::Image::new((logo.id(), egui::Vec2::splat(36.0))).corner_radius(10));
                             }
                             ui.add_space(8.0);
-                            ui.label(egui::RichText::new("WinDroid").font(serif(24.0)).color(pal.text));
+                            ui.label(egui::RichText::new("DroidNest").font(serif(24.0)).color(pal.text));
                         });
                         ui.add_space(22.0);
                         match self.ob_step {
@@ -4510,8 +4510,39 @@ fn window_icon() -> Option<Arc<egui::IconData>> {
 }
 
 fn main() -> eframe::Result<()> {
+    // Headless smoke / diagnostics: no window, no display needed.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("DroidNest v1.0.0 — Android (Play Store + root) on Windows / Linux / macOS");
+        println!("Usage: DroidNest [--help] [--version] [--check-runtime]");
+        println!("  --check-runtime  report runtime discovery and exit");
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("DroidNest 1.0.0 ({}/{})", platform::os_key(), platform::host_abi());
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--check-runtime") {
+        println!("os={} abi={}", platform::os_key(), platform::host_abi());
+        println!("data_dir={}", settings::data_dir().display());
+        match runtime::discover() {
+            Some(rt) => {
+                println!("runtime={}", rt.root.display());
+                println!("emulator={}", rt.emulator_exe.display());
+                println!("adb={}", rt.adb_exe.display());
+                println!(
+                    "image=android-{}/{}/{}",
+                    rt.image.api, rt.image.tag, rt.image.abi
+                );
+            }
+            None => {
+                println!("runtime=none (download in-app or put runtime.zip next to the executable)");
+            }
+        }
+        return Ok(());
+    }
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("WinDroid")
+        .with_title("DroidNest")
         // Frameless: no Windows title bar (Sayyid's accent color made
         // it bright red). We draw our own CDS title bar instead.
         .with_decorations(false)
@@ -4525,7 +4556,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "WinDroid",
+        "DroidNest",
         options,
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
     )

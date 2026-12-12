@@ -1,0 +1,272 @@
+//! Platform layer: every OS difference in one place.
+//!
+//! Windows is the original target; Linux and macOS share the Unix
+//! side. Runtime layout is identical on all three
+//! (`runtime/emulator/…`, `runtime/platform-tools/…`,
+//! `runtime/system-images/…`) — only the binary names inside
+//! differ (`emulator.exe` vs `emulator`), plus where user data
+//! lives and how processes are listed/killed.
+
+use std::path::PathBuf;
+
+/// Executable suffix for bundled tools: ".exe" on Windows, "" else.
+pub const EXE_SUFFIX: &str = if cfg!(windows) { ".exe" } else { "" };
+
+pub fn emulator_name() -> String {
+    format!("emulator{EXE_SUFFIX}")
+}
+
+pub fn adb_name() -> String {
+    format!("adb{EXE_SUFFIX}")
+}
+
+pub fn qemu_img_name() -> String {
+    format!("qemu-img{EXE_SUFFIX}")
+}
+
+pub fn resize2fs_name() -> String {
+    format!("resize2fs{EXE_SUFFIX}")
+}
+
+/// Host OS key used in runtime package / download selection.
+pub fn os_key() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    }
+}
+
+/// Android ABI matching this host: Apple Silicon and ARM Linux run
+/// arm64-v8a images; x86_64 hosts run x86_64 images. (An x86_64
+/// image under Rosetta/QEMU translation on Apple Silicon is
+/// unusably slow and the emulator refuses it in practice.)
+pub fn host_abi() -> &'static str {
+    if cfg!(target_arch = "aarch64") {
+        "arm64-v8a"
+    } else {
+        "x86_64"
+    }
+}
+
+pub fn home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        std::env::var("USERPROFILE")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var("HOME")
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+            })
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var("HOME")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+    }
+}
+
+/// Per-user data dir (settings, AVD, logs, caches):
+/// - Windows: `%APPDATA%\windroid` (shared with the Electron build)
+/// - macOS: `~/Library/Application Support/DroidNest`
+/// - Linux: `$XDG_CONFIG_HOME/windroid` or `~/.config/windroid`
+pub fn data_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            if !appdata.is_empty() {
+                return PathBuf::from(appdata).join("windroid");
+            }
+        }
+        home_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".windroid")
+    }
+    #[cfg(target_os = "macos")]
+    {
+        home_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("Library")
+            .join("Application Support")
+            .join("DroidNest")
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+            if !xdg.is_empty() {
+                return PathBuf::from(xdg).join("windroid");
+            }
+        }
+        home_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".config")
+            .join("windroid")
+    }
+}
+
+/// Shared folder: `~/WinDroidShared` on every OS
+/// (`%USERPROFILE%\WinDroidShared` on Windows).
+pub fn shared_dir() -> PathBuf {
+    match home_dir() {
+        Some(home) => home.join("WinDroidShared"),
+        None => data_dir().join("WinDroidShared"),
+    }
+}
+
+/// Open a folder in the OS file manager.
+pub fn open_folder(dir: &std::path::Path) {
+    #[cfg(windows)]
+    let program = "explorer";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let program = "xdg-open";
+    let _ = crate::procutil::hidden_command(std::path::Path::new(program))
+        .arg(dir)
+        .spawn();
+}
+
+/// A harmless instantly-exiting child, used as a placeholder
+/// handle when adopting an already-running emulator.
+pub fn dummy_child() -> std::io::Result<std::process::Child> {
+    #[cfg(windows)]
+    {
+        crate::procutil::hidden_command(std::path::Path::new("cmd"))
+            .args(["/C", "exit"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+    }
+    #[cfg(not(windows))]
+    {
+        crate::procutil::hidden_command(std::path::Path::new("/bin/true"))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+    }
+}
+
+// ---- Local time (theme auto-switch + log timestamps) ----
+
+#[cfg(unix)]
+fn local_hms() -> (u32, u32, u32) {
+    // libc localtime_r via FFI: no chrono dependency for three
+    // numbers. struct tm layout is stable across glibc/musl/macOS
+    // for the first fields we read (sec/min/hour at offsets 0/4/8).
+    #[repr(C)]
+    struct Tm {
+        tm_sec: i32,
+        tm_min: i32,
+        tm_hour: i32,
+        tm_mday: i32,
+        tm_mon: i32,
+        tm_year: i32,
+        tm_wday: i32,
+        tm_yday: i32,
+        tm_isdst: i32,
+        // Remaining fields differ (glibc: long + ptr; macOS:
+        // long + ptr) — reserve generous space, never read them.
+        _rest: [usize; 4],
+    }
+    extern "C" {
+        fn time(t: *mut i64) -> i64;
+        fn localtime_r(timep: *const i64, result: *mut Tm) -> *mut Tm;
+    }
+    unsafe {
+        let now = time(std::ptr::null_mut());
+        let mut tm = Tm {
+            tm_sec: 0,
+            tm_min: 0,
+            tm_hour: 12,
+            tm_mday: 0,
+            tm_mon: 0,
+            tm_year: 0,
+            tm_wday: 0,
+            tm_yday: 0,
+            tm_isdst: 0,
+            _rest: [0; 4],
+        };
+        if localtime_r(&now, &mut tm).is_null() {
+            return (12, 0, 0);
+        }
+        (
+            tm.tm_hour.clamp(0, 23) as u32,
+            tm.tm_min.clamp(0, 59) as u32,
+            tm.tm_sec.clamp(0, 60) as u32,
+        )
+    }
+}
+
+pub fn local_hour() -> u32 {
+    #[cfg(windows)]
+    {
+        crate::winfix::local_hour()
+    }
+    #[cfg(unix)]
+    {
+        local_hms().0
+    }
+}
+
+pub fn local_clock() -> String {
+    #[cfg(windows)]
+    {
+        crate::winfix::local_clock()
+    }
+    #[cfg(unix)]
+    {
+        let (h, m, s) = local_hms();
+        format!("{h:02}:{m:02}:{s:02}")
+    }
+}
+
+/// Make a file executable (Unix: chmod +x; Windows: no-op).
+/// Zip extraction does not always preserve Unix modes, and a
+/// runtime unpacked without +x cannot spawn at all.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn make_executable(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = std::fs::metadata(path) {
+            let mut perms = meta.permissions();
+            perms.set_mode(perms.mode() | 0o755);
+            let _ = std::fs::set_permissions(path, perms);
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_and_dirs() {
+        assert!(emulator_name().starts_with("emulator"));
+        assert!(adb_name().starts_with("adb"));
+        #[cfg(windows)]
+        assert_eq!(emulator_name(), "emulator.exe");
+        #[cfg(not(windows))]
+        assert_eq!(emulator_name(), "emulator");
+        assert!(data_dir().to_string_lossy().to_lowercase().contains("windroid"));
+        assert!(["windows", "macos", "linux"].contains(&os_key()));
+        assert!(["x86_64", "arm64-v8a"].contains(&host_abi()));
+        let clock = local_clock();
+        assert_eq!(clock.len(), 8, "{clock}");
+        assert!(local_hour() < 24);
+    }
+}

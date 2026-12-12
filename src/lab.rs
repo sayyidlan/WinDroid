@@ -87,7 +87,7 @@ pub fn parse_magisk_apk(json: &str) -> Option<(String, u64)> {
 fn fetch_magisk_apk_url() -> Result<(String, u64), String> {
     let mut resp = crate::download::agent()
         .get(MAGISK_RELEASE_API)
-        .header("User-Agent", "WinDroid/1.0.0")
+        .header("User-Agent", "DroidNest/1.0.0")
         .header("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| e.to_string())?;
@@ -437,14 +437,9 @@ pub fn verify_root(rt: &Runtime, log: &dyn Fn(String)) {
 pub const SHARED_REMOTE: &str = "/sdcard/WinDroidShared";
 const MAX_SHARED_FILE: u64 = 512 * 1024 * 1024;
 
-/// `%USERPROFILE%\WinDroidShared` (Electron build's folder).
+/// `~/WinDroidShared` on every OS.
 pub fn shared_local_dir() -> PathBuf {
-    if let Ok(profile) = std::env::var("USERPROFILE") {
-        if !profile.is_empty() {
-            return PathBuf::from(profile).join("WinDroidShared");
-        }
-    }
-    crate::settings::data_dir().join("WinDroidShared")
+    crate::platform::shared_dir()
 }
 
 #[derive(Clone, Debug, PartialEq)]

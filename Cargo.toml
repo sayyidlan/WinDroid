@@ -2,15 +2,14 @@
 name = "windroid"
 version = "1.0.0"
 edition = "2021"
-description = "WinDroid — Windows Subsystem for Android, with Play Store and root"
+description = "DroidNest — Android with Play Store and root, on Windows, Linux and macOS"
 license = "MIT"
 
 [[bin]]
-name = "WinDroid"
+name = "DroidNest"
 path = "src/main.rs"
 
 [dependencies]
-eframe = { version = "0.31", default-features = false, features = ["glow", "wayland", "x11"] }
 egui = "0.31"
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }
@@ -23,6 +22,17 @@ ureq = { version = "3", default-features = false, features = ["native-tls"] }
 sha2 = "0.11.3"
 ruzstd = "0.9.1"
 
+# eframe windowing backends per OS: X11+Wayland on Linux,
+# native (Win32 / Cocoa) elsewhere.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow", "wayland", "x11"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow"] }
+
+# winres stays unconditional: build.rs references the crate at
+# compile time even when the target is not Windows (it checks
+# CARGO_CFG_TARGET_OS at runtime and no-ops).
 [build-dependencies]
 winres = "0.1"
 

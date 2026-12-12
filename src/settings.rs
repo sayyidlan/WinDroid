@@ -197,16 +197,11 @@ impl Settings {
     }
 }
 
-/// `%APPDATA%\windroid` — shared with the Electron build (AVD, settings).
+/// Per-user data dir — see platform::data_dir for the per-OS
+/// paths (Windows %APPDATA%\windroid, macOS ~/Library/Application
+/// Support/WinDroid, Linux ~/.config/windroid).
 pub fn data_dir() -> PathBuf {
-    if let Ok(appdata) = std::env::var("APPDATA") {
-        if !appdata.is_empty() {
-            return PathBuf::from(appdata).join("windroid");
-        }
-    }
-    // Non-Windows fallback (dev / tests only).
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(home).join(".windroid")
+    crate::platform::data_dir()
 }
 
 /// Read `runtime.dir` / `runtime.avdDir` from the Electron settings.json.

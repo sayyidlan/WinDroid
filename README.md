@@ -18,8 +18,9 @@
 </div>
 
 Android with Play Store and root — on Windows, Linux and macOS.
-Formerly WinDroid (renamed because it is no longer Windows-only;
-the GitHub repo and website keep the old name for now).
+Formerly WinDroid — renamed to DroidNest because it is no longer
+Windows-only. Website: https://droidnest.us.ci/ (the GitHub repo
+rename is in progress; old links redirect).
 A single native executable, no Electron, no webview. UI is
 egui/eframe with a warm editorial theme (暖阳 light / 深夜 dark,
 auto-switching by time of day).
@@ -446,7 +447,7 @@ ext4 seed, process-ownership rules, Google repository XML).
 - `assets/` — logo, icon, subset fonts, Cormorant Garamond
 
 Internal identifiers still say `windroid` (data dir, AVD name,
-shared folder `WinDroidShared`, repo/domain) so existing installs
+shared folder `WinDroidShared`) so existing installs
 keep their data; renaming those needs a migration, see release notes.
 
 MIT. Based on the WinDroid project (Electron build, itself a fork of
