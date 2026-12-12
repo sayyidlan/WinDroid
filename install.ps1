@@ -1,15 +1,15 @@
-# WinDroid one-line installer
+# DroidNest one-line installer
 # Usage (PowerShell):  irm https://windroid.us.ci/install.ps1 | iex
-# Downloads the latest WinDroid release from GitHub, verifies SHA-256
+# Downloads the latest DroidNest release from GitHub, verifies SHA-256
 # against the digests published by GitHub, installs to
-# %USERPROFILE%\WinDroid, creates a desktop shortcut and launches it.
-# Uninstall ApkStart first - it conflicts with WinDroid.
+# %USERPROFILE%\DroidNest, creates a desktop shortcut and launches it.
+# Uninstall ApkStart first - it conflicts with DroidNest.
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Repo = 'sayyidlan/WinDroid'
-$InstallDir = Join-Path $env:USERPROFILE 'WinDroid'
+$InstallDir = Join-Path $env:USERPROFILE 'DroidNest'
 
 function Write-Step($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
 
@@ -52,38 +52,38 @@ function Save-Asset($asset, $dest) {
 }
 
 Write-Host ''
-Write-Host 'WinDroid installer' -ForegroundColor Green
-Write-Host 'Please uninstall ApkStart first if you have it - it conflicts with WinDroid.'
+Write-Host 'DroidNest installer' -ForegroundColor Green
+Write-Host 'Please uninstall ApkStart first if you have it - it conflicts with DroidNest.'
 Write-Host ''
 
 Write-Step 'Checking the latest release on GitHub'
-$headers = @{ 'User-Agent' = 'WinDroid-Installer'; 'Accept' = 'application/vnd.github+json' }
+$headers = @{ 'User-Agent' = 'DroidNest-Installer'; 'Accept' = 'application/vnd.github+json' }
 $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $headers
 Write-Host "    Latest release: $($release.tag_name)"
 
-$appAsset = Get-ReleaseAsset $release.assets @('WinDroid.exe', 'WinDroid-rust-win64.zip')
+$appAsset = Get-ReleaseAsset $release.assets @('DroidNest.exe', 'DroidNest-win64.zip', 'WinDroid.exe', 'WinDroid-rust-win64.zip')
 $runtimeAsset = Get-ReleaseAsset $release.assets @('runtime.zip')
-if (-not $appAsset) { throw 'No WinDroid.exe found in the latest release.' }
+if (-not $appAsset) { throw 'No DroidNest.exe (or WinDroid.exe) found in the latest release.' }
 if (-not $runtimeAsset) { throw 'No runtime.zip found in the latest release.' }
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Write-Step "Installing to $InstallDir"
 
-$exePath = Join-Path $InstallDir 'WinDroid.exe'
+$exePath = Join-Path $InstallDir 'DroidNest.exe'
 if ($appAsset.name -like '*.zip') {
     $zipPath = Join-Path $InstallDir $appAsset.name
     Save-Asset $appAsset $zipPath
     Expand-Archive -Path $zipPath -DestinationPath $InstallDir -Force
     if (-not (Test-Path $exePath)) {
-        $found = Get-ChildItem $InstallDir -Recurse -Filter 'WinDroid.exe' | Select-Object -First 1
-        if (-not $found) { throw 'WinDroid.exe not found after extracting the zip.' }
+        $found = Get-ChildItem $InstallDir -Recurse -Include 'DroidNest.exe','WinDroid.exe' | Select-Object -First 1
+        if (-not $found) { throw 'DroidNest.exe not found after extracting the zip.' }
         $exePath = $found.FullName
     }
 } else {
     Save-Asset $appAsset $exePath
 }
 
-# runtime.zip goes next to WinDroid.exe; the app unpacks it on first run.
+# runtime.zip goes next to DroidNest.exe; the app unpacks it on first run.
 # Skip the 1.36 GB download if a verified copy is already there.
 $runtimePath = Join-Path (Split-Path $exePath) 'runtime.zip'
 $needRuntime = $true
@@ -101,15 +101,15 @@ if ($needRuntime) {
 
 Write-Step 'Creating desktop shortcut'
 $desktop = [Environment]::GetFolderPath('Desktop')
-$shortcutPath = Join-Path $desktop 'WinDroid.lnk'
+$shortcutPath = Join-Path $desktop 'DroidNest.lnk'
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($shortcutPath)
 $shortcut.TargetPath = $exePath
 $shortcut.WorkingDirectory = Split-Path $exePath
-$shortcut.Description = 'WinDroid - Windows Subsystem for Android'
+$shortcut.Description = 'DroidNest - Android with Play Store and root'
 $shortcut.Save()
 
 Write-Host ''
-Write-Host "WinDroid $($release.tag_name) installed to $InstallDir" -ForegroundColor Green
-Write-Step 'Launching WinDroid'
+Write-Host "DroidNest $($release.tag_name) installed to $InstallDir" -ForegroundColor Green
+Write-Step 'Launching DroidNest'
 Start-Process -FilePath $exePath -WorkingDirectory (Split-Path $exePath)

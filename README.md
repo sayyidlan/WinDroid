@@ -1,11 +1,11 @@
 <div align="center">
-  <img src="assets/logo.svg" alt="WinDroid logo" width="128" height="128">
-  <h1>WinDroid</h1>
-  <p><strong>Windows Subsystem for Android</strong><br>Like WSA — but with Play Store and root.</p>
+  <img src="assets/logo.svg" alt="DroidNest logo" width="128" height="128">
+  <h1>DroidNest</h1>
+  <p><strong>Android with Play Store and root</strong><br>On Windows, Linux and macOS — like WSA, but with Play Store and root.</p>
   <p>
     <a href="https://github.com/sayyidlan/WinDroid/releases"><img src="https://img.shields.io/github/v/release/sayyidlan/WinDroid?label=Release&style=flat-square" alt="Release"></a>
     <a href="https://github.com/sayyidlan/WinDroid/releases"><img src="https://img.shields.io/github/downloads/sayyidlan/WinDroid/total?style=flat-square" alt="Downloads"></a>
-    <img src="https://img.shields.io/badge/Windows-10%20%C2%B7%2011%20%C2%B7%20x64-0078D6?style=flat-square" alt="Windows 10 · 11 · x64">
+    <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-x64-0078D6?style=flat-square" alt="Windows · Linux · macOS">
     <img src="https://img.shields.io/badge/Android-14-3DDC84?style=flat-square" alt="Android 14">
     <img src="https://img.shields.io/badge/Rust-native-DEA584?style=flat-square" alt="Rust native">
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow?style=flat-square" alt="License: MIT"></a>
@@ -13,26 +13,32 @@
   <p>
     <a href="https://windroid.us.ci/">Website</a> ·
     <a href="https://github.com/sayyidlan/WinDroid/releases">Download</a> ·
-    <a href="https://discord.gg/Qmt93kEBf">Discord</a> ·
-    <a href="README.zh-CN.md">简体中文</a>
+    <a href="https://discord.gg/Qmt93kEBf">Discord</a>
   </p>
 </div>
 
-A single native `WinDroid.exe`, no Electron,
-no webview. UI is egui/eframe with a warm editorial theme （暖阳 light /
-深夜 dark, auto-switching by time of day).
+Android with Play Store and root — on Windows, Linux and macOS.
+Formerly WinDroid (renamed because it is no longer Windows-only;
+the GitHub repo and website keep the old name for now).
+A single native executable, no Electron, no webview. UI is
+egui/eframe with a warm editorial theme (暖阳 light / 深夜 dark,
+auto-switching by time of day).
 
 ## Download (v1.0.0)
 
 Get it from [GitHub Releases](https://github.com/sayyidlan/WinDroid/releases)
-(tag `v1.0.0`). There is one version only — no Portable/Full split:
+(tag `v1.0.0`):
 
-- `WinDroid-rust-win64.zip` (~5 MB) — contains `WinDroid.exe`
-- `runtime.zip` (~1.36 GB) — the Android runtime package
+- Windows: `DroidNest.exe` + `runtime.zip` (~1.36 GB Android runtime)
+- Linux x86_64: `DroidNest-v1.0.0-linux-x86_64.tar.gz`
+- macOS: build from source for now (see Build; signing/notarization
+  pending, `docs-macos-build.md`)
 
 Website: https://windroid.us.ci/ · Community: https://discord.gg/Qmt93kEBf
 
 ## Install
+
+### Windows
 
 **One-line install** — paste into PowerShell:
 
@@ -40,21 +46,33 @@ Website: https://windroid.us.ci/ · Community: https://discord.gg/Qmt93kEBf
 irm https://windroid.us.ci/install.ps1 | iex
 ```
 
-It downloads the latest release (`WinDroid.exe` + `runtime.zip`) from
-GitHub, verifies SHA-256 against GitHub's published digests, installs
-to `%USERPROFILE%\WinDroid`, creates a desktop shortcut and launches
-WinDroid. Script source: [`install.ps1`](install.ps1).
+Manual: uninstall ApkStart first (it conflicts), put `runtime.zip`
+in the same folder as `DroidNest.exe` — or skip it and let the app
+download the runtime on first run — then run `DroidNest.exe`.
 
-Manual install:
+### Linux
 
-1. **Uninstall ApkStart first.** WinDroid and ApkStart share the same
-   runtime and file associations and conflict with each other.
-2. Unzip `WinDroid-rust-win64.zip` into a folder of its own,
-   e.g. `D:\WinDroid\`.
-3. Put `runtime.zip` in the **same folder** as `WinDroid.exe` — or skip
-   it and let the app download the runtime on first run (progress,
-   resume and integrity checks included).
-4. Run `WinDroid.exe` and follow the first-run guide.
+```sh
+tar -xzf DroidNest-v1.0.0-linux-x86_64.tar.gz
+cd DroidNest-linux-x86_64 && ./install.sh   # or just run ./DroidNest
+```
+
+Needs KVM: read/write access to `/dev/kvm`
+(`sudo usermod -aG kvm $USER`, then log in again), plus OpenSSL 3 and a desktop (X11/Wayland + GL; Debian/Ubuntu:
+`libssl3 libgl1 libegl1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libx11-6`). The Windows `runtime.zip` cannot
+run on Linux, so on first launch the app downloads Google's
+official emulator + platform-tools + Android 14 Play system image
+(~1.9 GB, resumable, size-verified) and assembles the same
+`runtime/` folder next to the binary. Settings/Android data:
+`~/.config/windroid`.
+
+### macOS
+
+Build from source (`scripts/build-macos.sh` on a Mac; Apple Silicon
+and Intel both supported, arm64/x86_64 system image respectively).
+Runtime download works the same as Linux. Settings/Android data:
+`~/Library/Application Support/DroidNest`. Unsigned builds need
+right-click → Open on first launch (Gatekeeper).
 
 ## Features
 
@@ -74,17 +92,17 @@ apps open inside the Android desktop window. Per-app windows are on
 the roadmap.
 
 It reuses the Electron build's runtime layout and Android data, so if you
-already run WinDroid v0.6.18, your installed apps and data carry over.
+already run DroidNest v0.6.18, your installed apps and data carry over.
 It also works standalone:
 
 - **Same-folder runtime (preferred):** put `runtime.zip` or an unpacked
-  `runtime\` folder (or `resources\runtime\`) next to `WinDroid.exe`.
+  `runtime\` folder (or `resources\runtime\`) next to `DroidNest.exe`.
   On startup it is detected first; a zip is unpacked automatically and
   the compressed system images inside (`system.img.xz`,
   `vendor.img.gz`, `userdata.img.gz`) are expanded in place, with
   progress in the log panel. No Electron Full build needed.
 - Fallbacks, in order: Electron `settings.json` (`runtime.dir`),
-  sibling `WinDroid*` folders' `resources\runtime`,
+  sibling `DroidNest*` folders' `resources\runtime`,
   `%APPDATA%\windroid\runtime`.
 - Android data: `%APPDATA%\windroid\avd\windroid.avd` (shared AVD).
 - Own settings: `%APPDATA%\windroid\rust-settings.json` (separate file so
@@ -194,7 +212,7 @@ Earlier v1.0.0 changes, from Sayyid's real-Windows test of v0.7.4:
 - **Replay onboarding**: 设置 → 显示 → 「重新运行引导」 returns to
   the first-run guide without deleting the settings file.
 
-- **Emulator window is no longer pushed behind WinDroid.** 0.7.4's
+- **Emulator window is no longer pushed behind DroidNest.** 0.7.4's
   z-order enforcement overshot ("为什么要压回后面"): he wants the
   Android screen visible and usable, just not pinned on top of
   everything and not half off-screen. The push-behind / grace-period
@@ -205,7 +223,7 @@ Earlier v1.0.0 changes, from Sayyid's real-Windows test of v0.7.4:
   optional 「模拟器窗口最小化启动」. Otherwise the emulator window
   behaves like any normal app window; clicking an app / the
   Lawnchair tile brings it to the foreground normally. The
-  「已把模拟器窗口压回 WinDroid 后面」 log line is gone.
+  「已把模拟器窗口压回 DroidNest 后面」 log line is gone.
 
 v0.7.4 changes, from Sayyid's real-Windows test of v0.7.3:
 
@@ -229,7 +247,7 @@ v0.7.4 changes, from Sayyid's real-Windows test of v0.7.3:
   candidate logged with title/pid/full exe path); WS_EX_TOPMOST is
   cleared every 300ms sweep and verified by reading the ex-style
   back (result logged); during boot + 15s after ready + 8s after
-  an app launch the window is demoted behind WinDroid on every
+  an app launch the window is demoted behind DroidNest on every
   sweep where it sits above us or holds the foreground; position
   is clamped fully into the work area every sweep. Outside the
   grace period a deliberate click on the emulator is never fought.
@@ -254,9 +272,9 @@ v0.7.4 changes, from Sayyid's real-Windows test of v0.7.3:
   intent — never a generic 「桌面」 tile, and not duplicated in
   the grid. No Windows desktop/Start
   shortcuts are created — Android apps only launch from inside
-  WinDroid (confirmed: no shortcut code exists in the Rust build).
+  DroidNest (confirmed: no shortcut code exists in the Rust build).
 - **acore crash loop auto-fix.** If logcat shows repeated
-  `android.process.acore` crashes after boot, WinDroid clears only
+  `android.process.acore` crashes after boot, DroidNest clears only
   the system contacts provider (then telephony if it still loops),
   logs 「检测到联系人进程崩溃，已自动修复」, once per boot. No user
   app data is touched; clean boots do nothing.
@@ -306,7 +324,7 @@ v0.7.3 changes, from Sayyid's real-Windows test of v0.7.2:
   qemu-system-*.exe under the runtime dir, title as fallback), the
   sweep runs every 300ms, topmost is cleared with SWP_NOACTIVATE,
   one automatic foreground grab right after boot/launch is demoted
-  behind the WinDroid window, and the emulator window is placed
+  behind the DroidNest window, and the emulator window is placed
   fully inside the monitor work area once when it first appears
   (right of the main window if it fits, else centered) — never
   moved again after that. The log panel now reports what the sweep
@@ -325,7 +343,7 @@ v0.7.2 changes, from Sayyid's real-Windows test of v0.7.1:
 - **Emulator window no longer steals topmost/focus.** A Win32 sweep
   (raw user32 FFI) clears `WS_EX_TOPMOST` on the "Android Emulator -
   windroid" / "Extended Controls - windroid" windows every second
-  while running, and the WinDroid window is brought back to the
+  while running, and the DroidNest window is brought back to the
   foreground once boot completes. The emulator window itself stays
   visible — it is the Android screen in this version.
 - **Same-folder runtime auto-deploy** (see above): `runtime.zip` next
@@ -387,36 +405,49 @@ window is the Android screen — launching an app switches to it there.
 
 ## Build
 
-Requirements: Rust stable (rustup) + a mingw-w64 cross toolchain
-(`x86_64-w64-mingw32-gcc` on PATH; llvm-mingw works too). The `xz2`
-dependency builds liblzma from bundled C sources (`static` feature),
-so a C compiler for the target must be on PATH.
+Rust stable (rustup). The `xz2` dependency builds liblzma from
+bundled C sources, so a C compiler for the target must be on PATH.
+
+Windows (cross-compile from Linux with mingw-w64 / llvm-mingw):
 
 ```sh
 rustup target add x86_64-pc-windows-gnu
 cargo build --release --target x86_64-pc-windows-gnu
-# -> target/x86_64-pc-windows-gnu/release/WinDroid.exe
+# -> target/x86_64-pc-windows-gnu/release/DroidNest.exe
 ```
 
-`.cargo/config.toml` already points the linker/ar at the mingw names.
-Unit tests (parsers, renderer classification, theme-by-hour, zip
-layout detection, ext4 seed, process-ownership rules, arg building):
+Linux:
 
 ```sh
-cargo test
+scripts/build-linux.sh
+# -> dist/DroidNest-v1.0.0-linux-x86_64.tar.gz
 ```
+
+macOS (on a Mac; see `docs-macos-build.md` for signing):
+
+```sh
+scripts/build-macos.sh
+```
+
+Tests: `cargo test` (parsers, i18n completeness, zip layout,
+ext4 seed, process-ownership rules, Google repository XML).
 
 ## Layout
 
 - `src/main.rs` — egui UI (sidebar, tiles, themes) + app state machine
-- `src/runtime.rs` — runtime discovery + same-folder deploy, AVD/config.ini, userdata partition
+- `src/platform.rs` — per-OS paths, binary names, clock, file manager
+- `src/runtime.rs` — runtime discovery/deploy (incl. Google components on Linux/macOS), AVD/config.ini
 - `src/emulator.rs` — emulator args/env, spawn, boot wait, GPU fallback
 - `src/adb.rs` — adb wrapper (packages, launch, install, renderer, font scale)
-- `src/winfix.rs` — Win32 topmost sweep + local time (raw FFI)
-- `src/procutil.rs` — hidden spawn, kill tree, exit sweep
-- `src/userdata.rs` — minimal ext4 seed (ported from the Electron build)
+- `src/winfix.rs` — Win32 topmost sweep (no-op elsewhere)
+- `src/procutil.rs` — hidden spawn, kill tree, exit sweep (taskkill / SIGKILL, CIM / /proc / ps)
+- `src/userdata.rs` — minimal ext4 seed
 - `src/settings.rs` — settings + Electron settings.json reading
-- `assets/` — logo, icon, subset CJK sans/serif fonts, Cormorant Garamond
+- `assets/` — logo, icon, subset fonts, Cormorant Garamond
+
+Internal identifiers still say `windroid` (data dir, AVD name,
+shared folder `WinDroidShared`, repo/domain) so existing installs
+keep their data; renaming those needs a migration, see release notes.
 
 MIT. Based on the WinDroid project (Electron build, itself a fork of
 ApkStart by RoutineMiku, MIT). Not affiliated with Microsoft or Google.
