@@ -628,6 +628,31 @@ impl App {
         }
     }
 
+    /// One-click deploy （一键部署）: the single button for every
+    /// runtime state. Zip next to the exe -> unpack + expand .zst
+    /// + verify; no zip and no runtime -> download from GitHub
+    /// Release (progress + integrity) then deploy; already ready
+    /// -> re-verify and log. Never a dead button.
+    fn one_click_deploy(&mut self) {
+        if self.downloading || self.status == Status::Deploying {
+            return;
+        }
+        if runtime::needs_deploy() || runtime::same_folder_zip().is_some() && self.runtime.is_none() {
+            self.start_deploy();
+        } else if self.runtime.is_none() {
+            self.start_runtime_download();
+        } else {
+            let rt = self.runtime.clone().unwrap();
+            let line = self.fill(
+                &self.t.log_runtime_ready.clone(),
+                "path",
+                &rt.root.display().to_string(),
+            );
+            self.push_log(line);
+            self.status = Status::Stopped;
+        }
+    }
+
     fn start_runtime(&mut self, pending: Option<Pending>) {
         let Some(rt) = self.runtime.clone() else {
             return;
@@ -1765,14 +1790,14 @@ impl App {
             let btn = if self.dl_error.is_some() {
                 self.t.dl_retry.clone()
             } else {
-                self.t.download_runtime.clone()
+                self.t.one_click_deploy.clone()
             };
             if accent_button(ui, &pal, &btn).clicked() {
-                self.start_runtime_download();
+                self.one_click_deploy();
             }
             ui.add_space(6.0);
             ui.label(
-                egui::RichText::new(self.t.download_runtime_desc.clone())
+                egui::RichText::new(self.t.one_click_deploy_desc.clone())
                     .size(12.0)
                     .color(pal.muted),
             );
@@ -1814,8 +1839,13 @@ impl App {
                     ui.add_enabled(false, egui::Button::new(label));
                 }
                 Status::NoRuntime => {
-                    let label = self.t.redetect.clone();
+                    let label = self.t.one_click_deploy.clone();
                     if accent_button(ui, &pal, &label).clicked() {
+                        self.one_click_deploy();
+                    }
+                    ui.add_space(6.0);
+                    let label = self.t.redetect.clone();
+                    if soft_button(ui, &pal, &label).clicked() {
                         self.redetect();
                     }
                 }
@@ -2265,9 +2295,9 @@ impl App {
                                     self.redetect();
                                 }
                             });
-                            if self.runtime.is_none() {
-                                let label = self.t.download_runtime.clone();
-                                let desc = self.t.download_runtime_desc.clone();
+                            {
+                                let label = self.t.one_click_deploy.clone();
+                                let desc = self.t.one_click_deploy_desc.clone();
                                 setting_row(ui, &pal, &label, Some(&desc), rtl, |ui| {
                                     if self.downloading {
                                         let p = self.dl_progress.unwrap_or_default();
@@ -2279,10 +2309,10 @@ impl App {
                                         let btn = if self.dl_error.is_some() {
                                             self.t.dl_retry.clone()
                                         } else {
-                                            self.t.download_runtime.clone()
+                                            self.t.one_click_deploy.clone()
                                         };
                                         if accent_button(ui, &pal, &btn).clicked() {
-                                            self.start_runtime_download();
+                                            self.one_click_deploy();
                                         }
                                     }
                                 });
@@ -4132,6 +4162,17 @@ impl App {
                                         ui.label(egui::RichText::new(line.clone()).size(12.5).color(pal.muted));
                                         ui.add_space(4.0);
                                     }
+                                } else {
+                                    let btn = self.t.one_click_deploy.clone();
+                                    if accent_button(ui, &pal, &btn).clicked() {
+                                        self.one_click_deploy();
+                                    }
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        egui::RichText::new(self.t.one_click_deploy_desc.clone())
+                                            .size(12.0)
+                                            .color(pal.muted),
+                                    );
                                 }
                             }
                             3 => {
